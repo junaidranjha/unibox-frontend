@@ -129,8 +129,35 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
   );
 }
 
+function MessageMedia({ message }: { message: Message }): JSX.Element | null {
+  const url = message.mediaUrl;
+  if (!url) return null;
+  switch (message.type) {
+    case 'IMAGE':
+      return (
+        // eslint-disable-next-line @next/next/no-img-element
+        <a href={url} target="_blank" rel="noreferrer">
+          <img src={url} alt={message.text ?? 'image'} className="mb-1 max-h-72 rounded-lg" />
+        </a>
+      );
+    case 'VIDEO':
+      return <video src={url} controls className="mb-1 max-h-72 rounded-lg" />;
+    case 'AUDIO':
+      return <audio src={url} controls className="mb-1 w-56" />;
+    case 'DOCUMENT':
+      return (
+        <a href={url} target="_blank" rel="noreferrer" className="mb-1 block underline">
+          {message.text ?? 'Open document'}
+        </a>
+      );
+    default:
+      return null;
+  }
+}
+
 function MessageBubble({ message }: { message: Message }): JSX.Element {
   const outbound = message.direction === 'OUTBOUND';
+  const hasMedia = !!message.mediaUrl && ['IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT'].includes(message.type);
   return (
     <div className={cn('flex', outbound ? 'justify-end' : 'justify-start')}>
       <div
@@ -139,7 +166,12 @@ function MessageBubble({ message }: { message: Message }): JSX.Element {
           outbound ? 'bg-primary text-primary-foreground' : 'bg-card',
         )}
       >
-        {message.text ?? <em className="text-xs opacity-70">[{message.type.toLowerCase()}]</em>}
+        <MessageMedia message={message} />
+        {message.text ? (
+          message.text
+        ) : hasMedia ? null : (
+          <em className="text-xs opacity-70">[{message.type.toLowerCase()}]</em>
+        )}
         <div
           className={cn(
             'mt-1 flex items-center gap-1 text-[10px]',

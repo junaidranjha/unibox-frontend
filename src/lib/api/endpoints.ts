@@ -95,6 +95,8 @@ export const numbersApi = {
       .then((r) => r.data),
   disconnectUnofficial: (id: string) =>
     api.post<WhatsAppNumber>(`/whatsapp-numbers/${id}/disconnect`).then((r) => r.data),
+  syncHistory: (id: string) =>
+    api.post<{ started: true }>(`/whatsapp-numbers/${id}/sync-history`).then((r) => r.data),
 };
 
 export const conversationsApi = {

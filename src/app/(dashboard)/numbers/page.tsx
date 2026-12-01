@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, QrCode, Trash2, Users } from 'lucide-react';
+import { History, Loader2, Plus, QrCode, Trash2, Users } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Topbar } from '@/components/dashboard/topbar';
@@ -39,6 +39,17 @@ export default function NumbersPage(): JSX.Element {
       qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
       toast.success('Number removed');
     },
+  });
+  const syncHistory = useMutation({
+    mutationFn: numbersApi.syncHistory,
+    onSuccess: () => {
+      toast.success('History sync started — your previous chats will appear over the next minute or two.');
+      // Imported conversations stream in on the server; refresh the inbox a few times as they land.
+      [5, 20, 45, 90].forEach((s) =>
+        setTimeout(() => qc.invalidateQueries({ queryKey: ['conversations'] }), s * 1000),
+      );
+    },
+    onError: () => toast.error('History sync failed'),
   });
 
   return (
@@ -118,6 +129,22 @@ export default function NumbersPage(): JSX.Element {
                   <td className="px-4 py-3 text-right">
                     {canManage && (
                       <div className="flex justify-end gap-2">
+                        {n.provider === 'UNOFFICIAL' && n.isActive && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={syncHistory.isPending && syncHistory.variables === n.id}
+                            onClick={() => syncHistory.mutate(n.id)}
+                            title="Import previous chats from this linked number"
+                          >
+                            {syncHistory.isPending && syncHistory.variables === n.id ? (
+                              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                            ) : (
+                              <History className="mr-1 h-3 w-3" />
+                            )}
+                            Sync history
+                          </Button>
+                        )}
                         <Button size="sm" variant="outline" onClick={() => setAssigning(n)}>
                           <Users className="mr-1 h-3 w-3" /> Assign
                         </Button>
