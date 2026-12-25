@@ -101,6 +101,8 @@ export interface Message {
   direction: MessageDirection;
   type: string;
   text?: string | null;
+  /** What to show when there is no text, e.g. "Missed voice call". Null for text messages. */
+  label?: string | null;
   mediaUrl?: string | null;
   status: MessageStatus;
   errorMessage?: string | null;

@@ -162,7 +162,7 @@ function MessageBubble({
         {message.text ? (
           message.text
         ) : hasMedia(message) ? null : (
-          <em className="text-xs opacity-70">[{message.type.toLowerCase()}]</em>
+          <em className="text-xs opacity-70">{message.label ?? 'Unsupported message'}</em>
         )}
         <div
           className={cn(
