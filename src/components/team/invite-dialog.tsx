@@ -49,17 +49,17 @@ export function InviteDialog({ open, onOpenChange }: Props): JSX.Element {
     },
   });
 
+  // Every way of closing goes through here, so the next open starts with an empty form.
+  function handleOpenChange(o: boolean): void {
+    onOpenChange(o);
+    if (!o) {
+      setCreated(null);
+      form.reset();
+    }
+  }
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        onOpenChange(o);
-        if (!o) {
-          setCreated(null);
-          form.reset();
-        }
-      }}
-    >
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Invite teammate</DialogTitle>
@@ -85,7 +85,7 @@ export function InviteDialog({ open, onOpenChange }: Props): JSX.Element {
               </select>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
                 Cancel
               </Button>
               <Button type="submit" disabled={mutation.isPending}>
@@ -113,7 +113,7 @@ export function InviteDialog({ open, onOpenChange }: Props): JSX.Element {
               </Button>
             </div>
             <DialogFooter>
-              <Button onClick={() => onOpenChange(false)}>Done</Button>
+              <Button onClick={() => handleOpenChange(false)}>Done</Button>
             </DialogFooter>
           </div>
         )}

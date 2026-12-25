@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
  * window and initialized. Only call this inside a component that will mount
  * when Embedded Signup is actually offered — the SDK is ~70KB.
  */
-export function useFacebookSdk(appId: string | null, apiVersion = 'v20.0'): boolean {
+export function useFacebookSdk(appId: string | null, apiVersion = 'v26.0'): boolean {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {

@@ -3,7 +3,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { numbersApi } from '@/lib/api/endpoints';
 
@@ -12,6 +12,15 @@ import { numbersApi } from '@/lib/api/endpoints';
  * Reads ?client=<id>&channels=["<channelId>"] and finishes the connection.
  */
 export default function ThreeSixtyCallbackPage(): JSX.Element {
+  // useSearchParams needs a Suspense boundary for the production build.
+  return (
+    <Suspense fallback={<Connecting />}>
+      <FinishConnection />
+    </Suspense>
+  );
+}
+
+function FinishConnection(): JSX.Element {
   const router = useRouter();
   const params = useSearchParams();
   const done = useRef(false);
@@ -59,6 +68,10 @@ export default function ThreeSixtyCallbackPage(): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  return <Connecting />;
+}
+
+function Connecting(): JSX.Element {
   return (
     <div className="flex h-full flex-1 items-center justify-center">
       <div className="flex items-center gap-2 text-sm text-muted-foreground">

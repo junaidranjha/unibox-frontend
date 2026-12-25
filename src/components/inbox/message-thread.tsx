@@ -2,22 +2,25 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { Check, CheckCheck, Clock, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
-import { conversationsApi, membersApi } from '@/lib/api/endpoints';
+import { Check, CheckCheck, Clock, Phone, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { conversationsApi, numbersApi } from '@/lib/api/endpoints';
+import { apiErrorStatus } from '@/lib/api/errors';
+import { resolveMediaUrl } from '@/lib/api/media';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { cn, formatPhone, initials } from '@/lib/utils';
+import { cn, formatPhone, initials, numberLabel } from '@/lib/utils';
 import type { Message, MessageStatus } from '@/types/api';
+import { AssignmentControl } from './assignment-control';
 import { Composer } from './composer';
+import { hasMedia, MessageMedia } from './message-media';
 
 export function MessageThread({ conversationId }: { conversationId: string }): JSX.Element {
   const qc = useQueryClient();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [sending, setSending] = useState(false);
+  const mediaRefetch = useRef<Promise<unknown> | null>(null);
 
   const conv = useQuery({
     queryKey: ['conversation', conversationId],
@@ -29,20 +32,16 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
     queryFn: () => conversationsApi.listMessages(conversationId, { limit: 50 }),
   });
 
-  const members = useQuery({ queryKey: ['members'], queryFn: membersApi.list });
+  // Loaded and kept up to date by ConversationList; staleTime avoids a second request from here.
+  const numbers = useQuery({
+    queryKey: ['whatsapp-numbers'],
+    queryFn: numbersApi.list,
+    staleTime: Infinity,
+  });
 
   const markRead = useMutation({
     mutationFn: () => conversationsApi.markRead(conversationId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['conversations'] }),
-  });
-
-  const assign = useMutation({
-    mutationFn: (userId: string | undefined) => conversationsApi.assign(conversationId, userId),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['conversation', conversationId] });
-      qc.invalidateQueries({ queryKey: ['conversations'] });
-      toast.success('Assignment updated');
-    },
   });
 
   const resolve = useMutation({
@@ -66,13 +65,34 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages.data?.length]);
 
+  /** Signed media links expire. Refetch for new ones, at most once while this thread is open. */
+  async function getNewMediaUrl(messageId: string, failedUrl: string): Promise<string | null> {
+    const latest = (): string | null => {
+      const url = qc
+        .getQueryData<Message[]>(['messages', conversationId])
+        ?.find((m) => m.id === messageId)?.mediaUrl;
+      const resolved = url ? resolveMediaUrl(url) : null;
+      return resolved === failedUrl ? null : resolved;
+    };
+    const known = latest();
+    if (known) return known;
+    mediaRefetch.current ??= messages.refetch();
+    await mediaRefetch.current;
+    return latest();
+  }
+
   if (conv.isLoading) {
     return <Skeleton className="m-6 h-10 w-40" />;
   }
-  if (!conv.data) return <div className="p-6 text-sm text-muted-foreground">Conversation not found.</div>;
+  // A failed refetch keeps the old data, which must not stay on screen once access is lost.
+  const lostAccess = [403, 404].includes(apiErrorStatus(conv.error) ?? 0);
+  if (!conv.data || lostAccess) {
+    return <div className="p-6 text-sm text-muted-foreground">Conversation not found.</div>;
+  }
 
   const name =
     conv.data.contact.name ?? conv.data.contact.profileName ?? formatPhone(conv.data.contact.waId);
+  const number = numbers.data?.find((n) => n.id === conv.data.whatsappNumberId);
 
   return (
     <section className="flex min-w-0 flex-1 flex-col">
@@ -84,6 +104,12 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
           <div>
             <div className="text-sm font-semibold">{name}</div>
             <div className="text-xs text-muted-foreground">{formatPhone(conv.data.contact.waId)}</div>
+            {number && (
+              <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Phone className="h-3 w-3 shrink-0" />
+                Your number: {numberLabel(number)}
+              </div>
+            )}
           </div>
           {conv.data.assignment && (
             <Badge variant="muted" className="ml-2">
@@ -93,18 +119,7 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
           {conv.data.status === 'RESOLVED' && <Badge variant="success">Resolved</Badge>}
         </div>
         <div className="flex items-center gap-2">
-          <select
-            className="h-8 rounded-md border bg-background px-2 text-xs"
-            value={conv.data.assignment?.userId ?? ''}
-            onChange={(e) => assign.mutate(e.target.value || undefined)}
-          >
-            <option value="">Unassigned</option>
-            {members.data?.map((m) => (
-              <option key={m.userId} value={m.userId}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+          <AssignmentControl conversation={conv.data} />
           <Button size="sm" variant="outline" onClick={() => resolve.mutate()}>
             {conv.data.status === 'RESOLVED' ? 'Reopen' : 'Resolve'}
           </Button>
@@ -115,49 +130,26 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
         {messages.isLoading &&
           Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-1/2" />)}
         {messages.data?.map((m) => (
-          <MessageBubble key={m.id} message={m} />
+          <MessageBubble key={m.id} message={m} getNewMediaUrl={getNewMediaUrl} />
         ))}
       </div>
 
       <Composer
         conversationId={conversationId}
         disabled={conv.data.status === 'RESOLVED'}
-        sending={sending}
-        setSending={setSending}
       />
     </section>
   );
 }
 
-function MessageMedia({ message }: { message: Message }): JSX.Element | null {
-  const url = message.mediaUrl;
-  if (!url) return null;
-  switch (message.type) {
-    case 'IMAGE':
-      return (
-        // eslint-disable-next-line @next/next/no-img-element
-        <a href={url} target="_blank" rel="noreferrer">
-          <img src={url} alt={message.text ?? 'image'} className="mb-1 max-h-72 rounded-lg" />
-        </a>
-      );
-    case 'VIDEO':
-      return <video src={url} controls className="mb-1 max-h-72 rounded-lg" />;
-    case 'AUDIO':
-      return <audio src={url} controls className="mb-1 w-56" />;
-    case 'DOCUMENT':
-      return (
-        <a href={url} target="_blank" rel="noreferrer" className="mb-1 block underline">
-          {message.text ?? 'Open document'}
-        </a>
-      );
-    default:
-      return null;
-  }
-}
-
-function MessageBubble({ message }: { message: Message }): JSX.Element {
+function MessageBubble({
+  message,
+  getNewMediaUrl,
+}: {
+  message: Message;
+  getNewMediaUrl: (messageId: string, failedUrl: string) => Promise<string | null>;
+}): JSX.Element {
   const outbound = message.direction === 'OUTBOUND';
-  const hasMedia = !!message.mediaUrl && ['IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT'].includes(message.type);
   return (
     <div className={cn('flex', outbound ? 'justify-end' : 'justify-start')}>
       <div
@@ -166,10 +158,10 @@ function MessageBubble({ message }: { message: Message }): JSX.Element {
           outbound ? 'bg-primary text-primary-foreground' : 'bg-card',
         )}
       >
-        <MessageMedia message={message} />
+        {hasMedia(message) && <MessageMedia message={message} getNewUrl={getNewMediaUrl} />}
         {message.text ? (
           message.text
-        ) : hasMedia ? null : (
+        ) : hasMedia(message) ? null : (
           <em className="text-xs opacity-70">[{message.type.toLowerCase()}]</em>
         )}
         <div

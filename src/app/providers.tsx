@@ -5,7 +5,9 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { ThemeProvider } from 'next-themes';
 import { useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
+import { USER_STORAGE_KEY } from '@/lib/api/tokens';
 import { useAuthStore } from '@/lib/stores/auth.store';
+import { useInboxStore } from '@/lib/stores/inbox.store';
 
 export function Providers({ children }: { children: React.ReactNode }): JSX.Element {
   const hydrate = useAuthStore((s) => s.hydrate);
@@ -18,8 +20,26 @@ export function Providers({ children }: { children: React.ReactNode }): JSX.Elem
       }),
   );
 
+  // However a session ends or changes hands, nothing of the previous user's may stay behind.
+  useEffect(
+    () =>
+      useAuthStore.subscribe(({ user }, { user: prev }) => {
+        if (user?.id === prev?.id && user?.organizationId === prev?.organizationId) return;
+        client.clear();
+        useInboxStore.getState().reset();
+      }),
+    [client],
+  );
+
   useEffect(() => {
     hydrate();
+    // Tabs share stored tokens. Follow a sign-in or sign-out made in another tab, or this one would
+    // show one user while sending another's token. The event never fires in the tab that wrote.
+    const onStorage = (e: StorageEvent): void => {
+      if (e.key === USER_STORAGE_KEY || e.key === null) hydrate();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, [hydrate]);
 
   return (

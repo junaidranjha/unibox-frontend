@@ -38,7 +38,11 @@ export const authApi = {
     api.post<AuthResponse>('/auth/login', body).then((r) => r.data),
   acceptInvite: (body: { token: string; password: string; name: string }) =>
     api.post<AuthResponse>('/auth/accept-invite', body).then((r) => r.data),
-  logout: () => api.post<void>('/auth/logout').then((r) => r.data),
+  /** Takes the token because the local session is already cleared when this is sent. */
+  logout: (accessToken: string) =>
+    api
+      .post<void>('/auth/logout', undefined, { headers: { Authorization: `Bearer ${accessToken}` } })
+      .then((r) => r.data),
 };
 
 export const meApi = {

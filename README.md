@@ -53,12 +53,12 @@ src/
 ├── components/
 │   ├── dashboard/           Sidebar, Topbar, AuthGate, SocketBridge
 │   ├── inbox/               ConversationList, MessageThread, Composer
-│   ├── numbers/             AddNumber/AssignUsers dialogs
+│   ├── numbers/             AddNumber/AssignUsers/RemoveNumber dialogs, QR + signup
 │   ├── team/                Invite dialog
 │   └── ui/                  Button, Card, Dialog, Avatar, Badge, …
 ├── lib/
-│   ├── api/                 Axios client + endpoints + token store
-│   ├── hooks/               useSocket
+│   ├── api/                 Axios client, endpoints, tokens, cache + media helpers
+│   ├── hooks/               useSocket (connection + live events)
 │   ├── stores/              auth.store, inbox.store
 │   └── utils.ts
 ├── types/api.ts             shared DTO types (mirrors backend)
@@ -68,15 +68,23 @@ src/
 ## Behavior
 
 - **Auth**: Tokens are kept in `localStorage`. The Axios response interceptor automatically
-  refreshes a stale access token on 401 and retries the original request; a failed refresh
-  clears storage and redirects to `/login`.
-- **Realtime**: `SocketBridge` opens a Socket.IO connection with the access token on login.
-  Incoming `message.created` / `message.updated` / `conversation.updated` events are reconciled
-  directly into the TanStack Query cache so lists and threads update without refetches.
+  refreshes a stale access token on 401 and retries the original request. If the server rejects
+  the refresh, the session ends; a network or server error does not end it. However a session
+  ends, tokens, cached queries, the selected chat, filters and drafts are cleared.
+- **Realtime**: `SocketBridge` keeps one Socket.IO connection open while signed in. The server
+  drops it when the access token expires; `useSocket` then reconnects with a fresh token, sharing
+  the interceptor's refresh, and refetches the inbox because missed events are not replayed.
+  Message and conversation events update data that is already loaded and refetch the lists;
+  `conversation.hidden` removes a chat the user may no longer see.
 - **Inbox**: 3-column layout — sidebar, conversation list (filter by number + scope), message
-  thread with status ticks + composer. Resolving a conversation disables the composer.
+  thread with status ticks + composer. Resolving a conversation disables the composer. Each chat
+  shows which of your numbers it belongs to and keeps its own draft. Owners and admins can assign
+  anyone; agents can claim an unassigned chat or release their own.
+- **Media**: `mediaUrl` is a signed, expiring path on the backend origin, resolved against
+  `NEXT_PUBLIC_API_URL` and loaded from there directly.
 - **Numbers**: Table + dialog to connect a number from Meta plus an "Assign users" dialog
-  checkbox grid. Only visible to Owners/Admins (the server also enforces this).
+  checkbox grid. Management actions are only shown to Owners/Admins (the server also enforces
+  this). Removing a number deletes all its chats, so its name must be typed to confirm.
 - **Team**: Member table with role switcher, invite dialog that returns a copyable
   acceptance URL, pending invite revocation.
 

@@ -2,13 +2,14 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { formatDistanceToNowStrict } from 'date-fns';
+import { Phone } from 'lucide-react';
 import { conversationsApi, numbersApi } from '@/lib/api/endpoints';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
-import { cn, formatPhone, initials } from '@/lib/utils';
+import { cn, formatPhone, initials, numberLabel } from '@/lib/utils';
 
 const SCOPES = ['all', 'mine', 'unassigned'] as const;
 
@@ -52,7 +53,7 @@ export function ConversationList(): JSX.Element {
           <option value="">All numbers</option>
           {numbersQuery.data?.map((n) => (
             <option key={n.id} value={n.id}>
-              {n.displayName} · {formatPhone(n.displayPhone)}
+              {numberLabel(n)}
             </option>
           ))}
         </select>
@@ -73,6 +74,7 @@ export function ConversationList(): JSX.Element {
 
         {conversationsQuery.data?.data.map((c) => {
           const name = c.contact.name ?? c.contact.profileName ?? formatPhone(c.contact.waId);
+          const number = numbersQuery.data?.find((n) => n.id === c.whatsappNumberId);
           const selected = selectedConversationId === c.id;
           return (
             <button
@@ -105,6 +107,15 @@ export function ConversationList(): JSX.Element {
                     </Badge>
                   )}
                 </div>
+                {number && (
+                  <div
+                    className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground"
+                    title={`Your number: ${numberLabel(number)}`}
+                  >
+                    <Phone className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{numberLabel(number)}</span>
+                  </div>
+                )}
                 {c.assignment && (
                   <Badge variant="muted" className="mt-1">
                     {c.assignment.userName}

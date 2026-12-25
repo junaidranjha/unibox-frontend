@@ -15,7 +15,7 @@ export default function InboxPage(): JSX.Element {
       <div className="flex min-h-0 flex-1">
         <ConversationList />
         {selectedId ? (
-          <MessageThread conversationId={selectedId} />
+          <MessageThread key={selectedId} conversationId={selectedId} />
         ) : (
           <div className="flex flex-1 items-center justify-center text-muted-foreground">
             <div className="text-center">

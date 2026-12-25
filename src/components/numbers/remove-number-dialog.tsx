@@ -1,0 +1,91 @@
+'use client';
+
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { refetchLatest } from '@/lib/api/cache';
+import { numbersApi } from '@/lib/api/endpoints';
+import { apiErrorMessage } from '@/lib/api/errors';
+import { useInboxStore } from '@/lib/stores/inbox.store';
+import { numberLabel } from '@/lib/utils';
+import type { Conversation, WhatsAppNumber } from '@/types/api';
+
+interface Props {
+  number: WhatsAppNumber;
+  onClose: () => void;
+}
+
+export function RemoveNumberDialog({ number, onClose }: Props): JSX.Element {
+  const qc = useQueryClient();
+  const [typed, setTyped] = useState('');
+  const phrase = number.displayName.trim() || number.displayPhone;
+  const confirmed = typed.trim() === phrase;
+
+  const remove = useMutation({
+    mutationFn: () => numbersApi.remove(number.id),
+    onSuccess: () => {
+      const inbox = useInboxStore.getState();
+      if (inbox.numberFilter === number.id) inbox.setNumberFilter(null);
+      const open = qc.getQueryData<Conversation>(['conversation', inbox.selectedConversationId]);
+      if (open?.whatsappNumberId === number.id) inbox.setSelected(null);
+
+      refetchLatest(qc, ['whatsapp-numbers']);
+      refetchLatest(qc, ['conversations']);
+      toast.success('Number removed');
+      onClose();
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, 'Could not remove number')),
+  });
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !remove.isPending && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Remove {number.displayName}?</DialogTitle>
+          <DialogDescription>
+            This permanently deletes {numberLabel(number)} and every chat and message on it, for your
+            whole team. It cannot be undone.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (confirmed && !remove.isPending) remove.mutate();
+          }}
+        >
+          <div className="space-y-1">
+            <Label htmlFor="confirm-name">
+              Type <strong>{phrase}</strong> to confirm
+            </Label>
+            <Input
+              id="confirm-name"
+              autoComplete="off"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={remove.isPending} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="destructive" disabled={!confirmed || remove.isPending}>
+              {remove.isPending ? 'Deleting…' : 'Delete number and chats'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

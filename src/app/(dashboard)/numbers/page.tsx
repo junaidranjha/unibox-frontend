@@ -10,6 +10,7 @@ import { AssignUsersDialog } from '@/components/numbers/assign-users-dialog';
 import { ConnectUnofficialDialog } from '@/components/numbers/connect-unofficial-dialog';
 import { EmbeddedSignupButton } from '@/components/numbers/embedded-signup-button';
 import { Connect360DialogButton } from '@/components/numbers/connect-360dialog-button';
+import { RemoveNumberDialog } from '@/components/numbers/remove-number-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -25,6 +26,7 @@ export default function NumbersPage(): JSX.Element {
   const qc = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [removing, setRemoving] = useState<WhatsAppNumber | null>(null);
   const [assigning, setAssigning] = useState<WhatsAppNumber | null>(null);
 
   const { data, isLoading } = useQuery({ queryKey: ['whatsapp-numbers'], queryFn: numbersApi.list });
@@ -33,13 +35,6 @@ export default function NumbersPage(): JSX.Element {
   const threeSixtyOn = !!config?.threeSixtyDialog.enabled;
   const unofficialOn = !!config?.unofficial.enabled;
   const hasOnboarding = embeddedSignupOn || threeSixtyOn || unofficialOn;
-  const remove = useMutation({
-    mutationFn: numbersApi.remove,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
-      toast.success('Number removed');
-    },
-  });
   const syncHistory = useMutation({
     mutationFn: numbersApi.syncHistory,
     onSuccess: () => {
@@ -151,9 +146,8 @@ export default function NumbersPage(): JSX.Element {
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => {
-                            if (confirm(`Remove ${n.displayName}?`)) remove.mutate(n.id);
-                          }}
+                          aria-label={`Remove ${n.displayName}`}
+                          onClick={() => setRemoving(n)}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -176,6 +170,9 @@ export default function NumbersPage(): JSX.Element {
 
       <AddNumberDialog open={addOpen} onOpenChange={setAddOpen} />
       <ConnectUnofficialDialog open={qrOpen} onOpenChange={setQrOpen} />
+      {removing && (
+        <RemoveNumberDialog number={removing} onClose={() => setRemoving(null)} />
+      )}
       {assigning && (
         <AssignUsersDialog
           number={assigning}

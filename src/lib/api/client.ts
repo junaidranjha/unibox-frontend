@@ -1,12 +1,14 @@
 'use client';
 
 import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
-import type { AuthResponse } from '@/types/api';
-import { tokenStore } from './tokens';
+import { useAuthStore } from '@/lib/stores/auth.store';
+import type { AuthResponse, AuthTokens } from '@/types/api';
+import { isSameSession, tokenExpiresWithin, tokenStore } from './tokens';
+import { apiErrorStatus } from './errors';
 
-const baseURL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
-export const api: AxiosInstance = axios.create({ baseURL });
+export const api: AxiosInstance = axios.create({ baseURL: API_URL });
 
 interface RetriableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
@@ -20,22 +22,81 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-let refreshing: Promise<string | null> | null = null;
+/** Clearing the store also clears cached data (see Providers) and sends the user to /login. */
+function endSession(): void {
+  useAuthStore.getState().clear();
+}
 
-async function refreshAccess(): Promise<string | null> {
+/** The stored access token, unless the tab now belongs to a different login than `stale`. */
+function tokenOfSameSession(stored: AuthTokens | null, stale: string): string | null {
+  return stored && isSameSession(stored.accessToken, stale) ? stored.accessToken : null;
+}
+
+async function refreshAccess(stale: string): Promise<string | null> {
   const tokens = tokenStore.get();
-  if (!tokens) return null;
-  try {
-    const { data } = await axios.post<AuthResponse>(`${baseURL}/auth/refresh`, {
-      refreshToken: tokens.refreshToken,
-    });
-    tokenStore.set(data.tokens);
-    tokenStore.setUser(data.user);
-    return data.tokens.accessToken;
-  } catch {
-    tokenStore.clear();
+  if (!tokens) {
+    endSession();
     return null;
   }
+  // Another request or tab already replaced the token we were asked to refresh.
+  if (tokens.accessToken !== stale) return tokenOfSameSession(tokens, stale);
+
+  const replaced = (): boolean => tokenStore.get()?.refreshToken !== tokens.refreshToken;
+  try {
+    const { data } = await axios.post<AuthResponse>(
+      `${API_URL}/auth/refresh`,
+      { refreshToken: tokens.refreshToken },
+      { timeout: 15_000 },
+    );
+    // Signed out, or signed in again, while we waited: do not bring the old session back.
+    if (replaced()) return tokenOfSameSession(tokenStore.get(), stale);
+    useAuthStore.getState().setSession(data.user, data.tokens);
+    return data.tokens.accessToken;
+  } catch (err) {
+    if (replaced()) return tokenOfSameSession(tokenStore.get(), stale);
+    const status = apiErrorStatus(err);
+    if (status === 400 || status === 401 || status === 403) {
+      endSession();
+      return null;
+    }
+    throw err; // network or server trouble says nothing about the session, so keep it
+  }
+}
+
+let refreshing: Promise<string | null> | null = null;
+
+/**
+ * Refresh tokens rotate, so two refreshes with the same token would end the session. One shared
+ * promise covers this tab; the Web Lock covers other tabs, whose sockets expire at the same time.
+ */
+function refreshOnce(stale: string): Promise<string | null> {
+  refreshing ??= refreshLocked(stale).finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+async function refreshLocked(stale: string): Promise<string | null> {
+  // Browsers offer navigator.locks only on https and localhost.
+  if (!navigator.locks) return refreshAccess(stale);
+  return await navigator.locks.request('unibox.refresh', () => refreshAccess(stale));
+}
+
+/**
+ * An access token fit for opening a socket. Pass the token the server last turned away, if any,
+ * so it is not offered again. Resolves to null when the session is over; rejects when a refresh
+ * was needed but the server could not be reached.
+ */
+export async function getFreshAccessToken(rejected: string | null): Promise<string | null> {
+  const tokens = tokenStore.get();
+  if (!tokens) {
+    endSession();
+    return null;
+  }
+  if (tokens.accessToken !== rejected && !tokenExpiresWithin(tokens.accessToken, 30)) {
+    return tokens.accessToken;
+  }
+  return refreshOnce(tokens.accessToken);
 }
 
 api.interceptors.response.use(
@@ -44,19 +105,15 @@ api.interceptors.response.use(
     const original = error.config as RetriableRequestConfig | undefined;
     const status = error.response?.status;
 
+    // A 401 from /auth/* is about the credentials just submitted (login, accept-invite), not
+    // about an expired session.
     if (status === 401 && original && !original._retry && !original.url?.includes('/auth/')) {
       original._retry = true;
-      refreshing ??= refreshAccess().finally(() => {
-        refreshing = null;
-      });
-      const token = await refreshing;
+      const used = String(original.headers.Authorization ?? '').replace(/^Bearer /, '');
+      const token = await refreshOnce(used);
       if (token) {
-        original.headers = original.headers ?? {};
         original.headers.Authorization = `Bearer ${token}`;
         return api(original);
-      }
-      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-        window.location.href = '/login';
       }
     }
     return Promise.reject(error);

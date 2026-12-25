@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { authApi } from '@/lib/api/endpoints';
+import { tokenStore } from '@/lib/api/tokens';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -22,13 +23,12 @@ export function Sidebar(): JSX.Element {
   const router = useRouter();
   const { user, clear } = useAuthStore();
 
-  async function logout(): Promise<void> {
-    try {
-      await authApi.logout();
-    } catch {
-      /* ignore */
-    }
+  function logout(): void {
+    const tokens = tokenStore.get();
+    // End the session here first. The server drops this user's sockets on logout, and a socket
+    // that still had a session would try to refresh and reconnect.
     clear();
+    if (tokens) authApi.logout(tokens.accessToken).catch(() => undefined);
     toast.success('Signed out');
     router.replace('/login');
   }

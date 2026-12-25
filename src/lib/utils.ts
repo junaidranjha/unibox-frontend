@@ -14,6 +14,11 @@ export function initials(name: string): string {
     .join('');
 }
 
+/** How one of the user's own numbers is named wherever a chat or filter refers to it. */
+export function numberLabel(n: { displayName: string; displayPhone: string }): string {
+  return `${n.displayName} · ${formatPhone(n.displayPhone)}`;
+}
+
 export function formatPhone(wa: string): string {
   if (!wa) return '';
   const digits = wa.replace(/\D/g, '');
