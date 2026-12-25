@@ -1,0 +1,10 @@
+.git
+.github
+.impeccable
+node_modules
+.next
+out
+.env*
+*.log
+*.tsbuildinfo
+.DS_Store
