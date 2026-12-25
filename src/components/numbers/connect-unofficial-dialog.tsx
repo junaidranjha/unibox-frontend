@@ -2,8 +2,8 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Loader2, TriangleAlert } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -16,172 +16,219 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import { numbersApi } from '@/lib/api/endpoints';
+import { apiErrorMessage } from '@/lib/api/errors';
+import { phoneWithCountry, required } from '@/lib/forms';
+import { formatPhone } from '@/lib/utils';
+import type { WhatsAppNumber } from '@/types/api';
 
 const schema = z.object({
-  displayName: z.string().min(1),
-  displayPhone: z.string().min(5),
+  displayName: required('Give the number a name'),
+  displayPhone: phoneWithCountry,
 });
 type FormValues = z.infer<typeof schema>;
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Link this number again. Without it, the dialog adds a new number. */
+  number?: WhatsAppNumber;
 }
 
-/**
- * Unofficial (self-hosted gateway) connect flow. No Meta credentials: create a number, then link it
- * by scanning the QR shown here in WhatsApp → Linked Devices. Polls the backend until the session
- * reaches `ready`.
- */
-export function ConnectUnofficialDialog({ open, onOpenChange }: Props): JSX.Element {
-  const qc = useQueryClient();
-  const form = useForm<FormValues>({ resolver: zodResolver(schema) });
-  const [numberId, setNumberId] = useState<string | null>(null);
-  const [pairingCode, setPairingCode] = useState<string | null>(null);
+/** Link a phone by scanning a code in WhatsApp > Linked devices. */
+export function ConnectUnofficialDialog({ open, onOpenChange, number }: Props): JSX.Element {
+  const [added, setAdded] = useState<WhatsAppNumber | null>(null);
+  const linking = number ?? added;
 
-  const reset = (): void => {
-    setNumberId(null);
-    setPairingCode(null);
-    form.reset();
+  const close = (): void => {
+    setAdded(null);
+    onOpenChange(false);
   };
-
-  const connect = useMutation({
-    mutationFn: numbersApi.connectUnofficial,
-    onSuccess: (number) => {
-      setNumberId(number.id);
-      qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
-    },
-    onError: (err: unknown) => {
-      const message =
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        String((err as any)?.response?.data?.message ?? 'Could not start connection');
-      toast.error(message);
-    },
-  });
-
-  // Poll link status while a session exists and is not yet connected.
-  const { data: status } = useQuery({
-    queryKey: ['unofficial-connection', numberId],
-    queryFn: () => numbersApi.connectionStatus(numberId as string),
-    enabled: open && !!numberId,
-    refetchInterval: (query) => (query.state.data?.connected ? false : 2500),
-  });
-
-  useEffect(() => {
-    if (status?.connected) {
-      toast.success('WhatsApp number connected');
-      qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
-      reset();
-      onOpenChange(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status?.connected]);
-
-  const pairing = useMutation({
-    mutationFn: () =>
-      numbersApi.requestPairingCode(numberId as string, form.getValues('displayPhone').replace(/\D/g, '')),
-    onSuccess: (res) => setPairingCode(res.pairingCode),
-    onError: () => toast.error('Could not get a pairing code'),
-  });
-
-  const handleOpenChange = (next: boolean): void => {
-    if (!next) reset();
-    onOpenChange(next);
-  };
-
-  const linking = !!numberId;
-  const statusLabel = status?.status ?? 'starting';
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
+      <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Connect via QR code</DialogTitle>
+          <DialogTitle>{number ? `Connect ${number.displayName}` : 'Connect with a QR code'}</DialogTitle>
           <DialogDescription>
-            No Meta account needed — link a number by scanning a QR in WhatsApp.
+            {number
+              ? `Use the phone with ${formatPhone(number.displayPhone)}. All its chats stay here.`
+              : 'Works with WhatsApp and WhatsApp Business on your phone.'}
           </DialogDescription>
         </DialogHeader>
-
-        {!linking ? (
-          <form
-            className="space-y-3"
-            onSubmit={form.handleSubmit((v) => connect.mutate(v))}
-          >
-            <div className="space-y-1">
-              <Label htmlFor="displayName">Display name</Label>
-              <Input id="displayName" placeholder="e.g. Personal" {...form.register('displayName')} />
-              {form.formState.errors.displayName && (
-                <p className="text-xs text-destructive">Required</p>
-              )}
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="displayPhone">Phone (E.164)</Label>
-              <Input id="displayPhone" placeholder="+14155550123" {...form.register('displayPhone')} />
-              {form.formState.errors.displayPhone && (
-                <p className="text-xs text-destructive">Required</p>
-              )}
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={connect.isPending}>
-                {connect.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Continue
-              </Button>
-            </DialogFooter>
-          </form>
+        {linking ? (
+          <LinkPhone number={linking} again={!!number} onClose={close} />
         ) : (
-          <div className="space-y-4">
-            <div className="flex flex-col items-center gap-3">
-              {status?.qrCode ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={status.qrCode}
-                  alt="WhatsApp QR code"
-                  className="h-56 w-56 rounded-md border bg-white p-2"
-                />
-              ) : (
-                <div className="flex h-56 w-56 flex-col items-center justify-center gap-2 rounded-md border text-muted-foreground">
-                  <Loader2 className="h-6 w-6 animate-spin" />
-                  <span className="text-xs capitalize">{statusLabel.replace(/_/g, ' ')}…</span>
-                </div>
-              )}
-              <ol className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
-                <li>Open WhatsApp on the phone for this number.</li>
-                <li>Go to Settings → Linked Devices → Link a device.</li>
-                <li>Scan this code. It refreshes automatically.</li>
-              </ol>
-            </div>
-
-            {pairingCode ? (
-              <p className="text-center text-sm">
-                Pairing code: <span className="font-mono font-semibold tracking-widest">{pairingCode}</span>
-              </p>
-            ) : (
-              <div className="text-center">
-                <button
-                  type="button"
-                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                  onClick={() => pairing.mutate()}
-                  disabled={pairing.isPending}
-                >
-                  Can&apos;t scan? Use a pairing code instead
-                </button>
-              </div>
-            )}
-
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
-                Close
-              </Button>
-            </DialogFooter>
-          </div>
+          <NewNumber onAdded={setAdded} onCancel={close} />
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function NewNumber({
+  onAdded,
+  onCancel,
+}: {
+  onAdded: (number: WhatsAppNumber) => void;
+  onCancel: () => void;
+}): JSX.Element {
+  const qc = useQueryClient();
+  const form = useForm<FormValues>({ resolver: zodResolver(schema) });
+  const { errors } = form.formState;
+  const connect = useMutation({
+    mutationFn: numbersApi.connectUnofficial,
+    onSuccess: (number) => {
+      void qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
+      onAdded(number);
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, 'The number was not added. Try again.')),
+  });
+
+  return (
+    <form className="space-y-3" onSubmit={form.handleSubmit((v) => connect.mutate(v))}>
+      <Field
+        id="displayName"
+        label="Name for your team"
+        placeholder="For example, Support"
+        error={errors.displayName?.message}
+        {...form.register('displayName')}
+      />
+      <Field
+        id="displayPhone"
+        label="Phone number with country code"
+        type="tel"
+        placeholder="+1 415 555 0123"
+        hint="It must be the number of the phone you are going to link."
+        error={errors.displayPhone?.message}
+        {...form.register('displayPhone')}
+      />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={connect.isPending}>
+          {connect.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+          Continue
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function LinkPhone({
+  number,
+  again,
+  onClose,
+}: {
+  number: WhatsAppNumber;
+  again: boolean;
+  onClose: () => void;
+}): JSX.Element {
+  const qc = useQueryClient();
+  const key = ['unofficial-connection', number.id];
+  const [pairingCode, setPairingCode] = useState<string | null>(null);
+
+  const start = useMutation({
+    mutationFn: () => numbersApi.reconnect(number.id),
+    onMutate: () => setPairingCode(null),
+    onSuccess: (status) => qc.setQueryData(key, status),
+  });
+  // A number that was just added is already being linked.
+  const { mutate: startLinking } = start;
+  const started = useRef(false);
+  useEffect(() => {
+    if (again && !started.current) startLinking();
+    started.current = true;
+  }, [again, startLinking]);
+
+  const polling = again ? start.isSuccess : !start.isPending;
+  const { data: status, isError } = useQuery({
+    queryKey: key,
+    queryFn: () => numbersApi.connectionStatus(number.id),
+    enabled: polling,
+    gcTime: 0, // an old answer must not count for the next try
+    refetchInterval: (query) => (query.state.data?.connected ? false : 2500),
+  });
+
+  const connected = polling && !!status?.connected;
+  const finish = useRef(onClose);
+  finish.current = onClose;
+  useEffect(() => {
+    if (!connected) return;
+    toast.success(`${number.displayName} is connected`);
+    void qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
+    finish.current();
+  }, [connected, number.displayName, qc]);
+
+  const pairing = useMutation({
+    mutationFn: () => numbersApi.requestPairingCode(number.id, number.displayPhone.replace(/\D/g, '')),
+    onSuccess: (res) => setPairingCode(res.pairingCode),
+    onError: (err) => toast.error(apiErrorMessage(err, 'No code arrived. Try again.')),
+  });
+
+  const wrongPhone = status?.problem === 'WRONG_PHONE';
+  const problem = start.isError
+    ? apiErrorMessage(start.error, 'Connecting did not start. Try again.')
+    : wrongPhone
+      ? `That was a different phone, so it was not linked. Use the one with ${formatPhone(number.displayPhone)}. If this number was typed wrong, delete it and add it again.`
+      : ['failed', 'action_required', 'disconnected'].includes(status?.status ?? '')
+        ? 'WhatsApp stopped the connection. Try again.'
+        : isError
+          ? 'The connection cannot be checked right now. Try again.'
+          : null;
+
+  if (problem && !start.isPending) {
+    return (
+      <>
+        <div className="flex items-start gap-2.5 rounded-xl bg-[var(--bad-fill)] p-3.5 text-[13px]" role="alert">
+          <TriangleAlert className="mt-px h-4 w-4 shrink-0 text-[var(--bad)]" aria-hidden="true" />
+          {problem}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Close
+          </Button>
+          <Button onClick={() => start.mutate()}>Try again</Button>
+        </DialogFooter>
+      </>
+    );
+  }
+
+  const qr = start.isPending ? null : status?.qrCode;
+  return (
+    <>
+      <div className="flex flex-col items-center gap-4">
+        {qr ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={qr} alt="QR code to scan with WhatsApp" className="h-56 w-56 rounded-xl border bg-white p-2" />
+        ) : (
+          <div
+            className="soft flex h-56 w-56 flex-col items-center justify-center gap-2 rounded-xl border text-[13px]"
+            role="status"
+          >
+            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+            {status?.status === 'authenticating' ? 'Connecting your phone…' : 'Getting your code…'}
+          </div>
+        )}
+        <ol className="list-decimal space-y-1 pl-5 text-[13px]">
+          <li>Open WhatsApp on that phone.</li>
+          <li>Go to Settings, then Linked devices, then Link a device.</li>
+          <li>{pairingCode ? 'Choose “Link with phone number” and type the code below.' : 'Scan this code.'}</li>
+        </ol>
+        {pairingCode && (
+          <output className="digits select-all text-xl font-bold tracking-[0.18em]">{pairingCode}</output>
+        )}
+      </div>
+      <DialogFooter className="sm:justify-between">
+        <Button variant="ghost" disabled={!qr || pairing.isPending} onClick={() => pairing.mutate()}>
+          {pairingCode ? 'Get a new code' : 'Can’t scan? Get a code to type'}
+        </Button>
+        <Button variant="outline" onClick={onClose}>
+          Close
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

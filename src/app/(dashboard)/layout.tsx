@@ -1,4 +1,5 @@
 import { AuthGate } from '@/components/dashboard/auth-gate';
+import { ConnectionNotice } from '@/components/dashboard/connection-notice';
 import { Sidebar } from '@/components/dashboard/sidebar';
 import { SocketBridge } from '@/components/dashboard/socket-bridge';
 
@@ -6,9 +7,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <AuthGate>
       <SocketBridge />
-      <div className="flex h-screen w-screen overflow-hidden">
+      <div className="app-shell">
         <Sidebar />
-        <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+        <main className="flex min-w-0 flex-1 flex-col">
+          <ConnectionNotice />
+          {children}
+        </main>
       </div>
     </AuthGate>
   );

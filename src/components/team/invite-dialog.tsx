@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Copy } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -16,15 +16,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { invitesApi } from '@/lib/api/endpoints';
-import type { CreatedInvite, Role } from '@/types/api';
+import { apiErrorMessage } from '@/lib/api/errors';
+import { email } from '@/lib/forms';
+import type { CreatedInvite } from '@/types/api';
 
-const schema = z.object({
-  email: z.string().email(),
-  role: z.enum(['ADMIN', 'AGENT']),
-});
+const schema = z.object({ email, role: z.enum(['ADMIN', 'AGENT']) });
 type FormValues = z.infer<typeof schema>;
 
 interface Props {
@@ -33,91 +33,115 @@ interface Props {
 }
 
 export function InviteDialog({ open, onOpenChange }: Props): JSX.Element {
-  const qc = useQueryClient();
   const [created, setCreated] = useState<CreatedInvite | null>(null);
-  const form = useForm<FormValues>({
-    resolver: zodResolver(schema),
-    defaultValues: { role: 'AGENT' },
-  });
 
-  const mutation = useMutation({
-    mutationFn: (v: FormValues) => invitesApi.create({ email: v.email, role: v.role as Role }),
-    onSuccess: (inv) => {
-      setCreated(inv);
-      qc.invalidateQueries({ queryKey: ['invites'] });
-      toast.success('Invite created');
+  function change(next: boolean): void {
+    onOpenChange(next);
+    if (!next) setCreated(null);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={change}>
+      <DialogContent
+        // The link is shown only once: a stray click beside the dialog must not lose it.
+        onInteractOutside={(e) => created && e.preventDefault()}
+      >
+        <DialogHeader>
+          <DialogTitle>{created ? 'Send them this link' : 'Invite someone'}</DialogTitle>
+          <DialogDescription>
+            {created
+              ? `Unibox does not send it for you. Only ${created.email} can use it, until ${new Date(created.expiresAt).toLocaleDateString()}.`
+              : 'You get a link to send to them.'}
+          </DialogDescription>
+        </DialogHeader>
+        {created ? (
+          <InviteLink url={created.acceptUrl} onDone={() => change(false)} />
+        ) : (
+          <InviteForm onCreated={setCreated} onCancel={() => change(false)} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function InviteForm({
+  onCreated,
+  onCancel,
+}: {
+  onCreated: (invite: CreatedInvite) => void;
+  onCancel: () => void;
+}): JSX.Element {
+  const qc = useQueryClient();
+  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { role: 'AGENT' } });
+  const { errors } = form.formState;
+
+  const create = useMutation({
+    mutationFn: (v: FormValues) => invitesApi.create(v),
+    onSuccess: (invite) => {
+      void qc.invalidateQueries({ queryKey: ['invites'] });
+      onCreated(invite);
     },
+    onError: (err) => toast.error(apiErrorMessage(err, 'The invite was not created. Try again.')),
   });
 
-  // Every way of closing goes through here, so the next open starts with an empty form.
-  function handleOpenChange(o: boolean): void {
-    onOpenChange(o);
-    if (!o) {
-      setCreated(null);
-      form.reset();
+  return (
+    <form noValidate className="space-y-3" onSubmit={form.handleSubmit((v) => create.mutate(v))}>
+      <Field id="email" label="Email" type="email" error={errors.email?.message} {...form.register('email')} />
+      <div className="space-y-1.5">
+        <Label htmlFor="role">Role</Label>
+        <select
+          id="role"
+          className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+          {...form.register('role')}
+        >
+          <option value="AGENT">Agent: only the numbers you give them</option>
+          <option value="ADMIN">Admin: all numbers, team and settings</option>
+        </select>
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={create.isPending}>
+          Create invite
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function InviteLink({ url, onDone }: { url: string; onDone: () => void }): JSX.Element {
+  const input = useRef<HTMLInputElement>(null);
+  // The second click of a double-click lands on this screen, where the first one was "Create".
+  const [shownAt] = useState(() => Date.now());
+
+  async function copy(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Link copied');
+    } catch {
+      input.current?.select();
+      toast.error('The browser did not allow copying. The link is selected: copy it yourself.');
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Invite teammate</DialogTitle>
-          <DialogDescription>
-            Share the link below with the person you want to invite.
-          </DialogDescription>
-        </DialogHeader>
-        {!created ? (
-          <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-3">
-            <div className="space-y-1">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" {...form.register('email')} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="role">Role</Label>
-              <select
-                id="role"
-                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-                {...form.register('role')}
-              >
-                <option value="AGENT">Agent</option>
-                <option value="ADMIN">Admin</option>
-              </select>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={mutation.isPending}>
-                Create invite
-              </Button>
-            </DialogFooter>
-          </form>
-        ) : (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Invite created for <strong>{created.email}</strong>. This link expires on{' '}
-              {new Date(created.expiresAt).toLocaleDateString()}.
-            </p>
-            <div className="flex gap-2">
-              <Input readOnly value={created.acceptUrl} />
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={() => {
-                  void navigator.clipboard.writeText(created.acceptUrl);
-                  toast.success('Link copied');
-                }}
-              >
-                <Copy className="h-4 w-4" />
-              </Button>
-            </div>
-            <DialogFooter>
-              <Button onClick={() => handleOpenChange(false)}>Done</Button>
-            </DialogFooter>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        <Input
+          ref={input}
+          readOnly
+          aria-label="Invite link"
+          value={url}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        <Button variant="outline" onClick={() => void copy()}>
+          <Copy className="h-4 w-4" /> Copy
+        </Button>
+      </div>
+      <DialogFooter>
+        <Button onClick={() => Date.now() - shownAt > 600 && onDone()}>Done</Button>
+      </DialogFooter>
+    </div>
   );
 }

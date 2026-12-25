@@ -1,32 +1,125 @@
 'use client';
 
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Trash2 } from 'lucide-react';
+import { useTheme } from 'next-themes';
+import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { PageBody, Section, SectionRow } from '@/components/dashboard/section';
 import { Topbar } from '@/components/dashboard/topbar';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { isManager } from '@/components/inbox/conversation-menu';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { IconButton } from '@/components/ui/icon-button';
+import { labelsApi } from '@/lib/api/endpoints';
+import { apiErrorMessage, loadProblem } from '@/lib/api/errors';
+import { ROLE_NAMES } from '@/lib/format';
 import { useAuthStore } from '@/lib/stores/auth.store';
+import type { Label } from '@/types/api';
+
+const THEMES = [
+  ['system', 'Same as computer'],
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+] as const;
 
 export default function SettingsPage(): JSX.Element {
   const user = useAuthStore((s) => s.user);
+  const { theme, setTheme } = useTheme();
+  // The saved choice is only known in the browser.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
   return (
     <>
       <Topbar title="Settings" />
-      <div className="flex-1 space-y-4 overflow-y-auto p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Workspace</CardTitle>
-            <CardDescription>These are the details for your organization.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Name</span>
-              <span>{user?.organizationName}</span>
+      <PageBody>
+        <Section title="Appearance">
+          <SectionRow className="flex-wrap justify-between">
+            <span id="theme">Light or dark</span>
+            <div className="segments" role="group" aria-labelledby="theme">
+              {THEMES.map(([value, name]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mounted && theme === value}
+                  onClick={() => setTheme(value)}
+                >
+                  {name}
+                </button>
+              ))}
             </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Your role</span>
-              <span>{user?.role}</span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+          </SectionRow>
+        </Section>
+        <Section title="Workspace">
+          <SectionRow className="justify-between">
+            <span className="soft">Name</span>
+            <span className="cut" title={user?.organizationName}>
+              {user?.organizationName}
+            </span>
+          </SectionRow>
+          <SectionRow className="justify-between">
+            <span className="soft">Your role</span>
+            <span>{user && ROLE_NAMES[user.role]}</span>
+          </SectionRow>
+        </Section>
+        <Labels canDelete={isManager(user)} />
+      </PageBody>
+    </>
+  );
+}
+
+function Labels({ canDelete }: { canDelete: boolean }): JSX.Element {
+  const qc = useQueryClient();
+  const labels = useQuery({ queryKey: ['labels'], queryFn: labelsApi.list });
+  const [deleting, setDeleting] = useState<Label | null>(null);
+  const remove = useMutation({
+    mutationFn: (label: Label) => labelsApi.remove(label.id),
+    onSuccess: () => {
+      for (const key of ['labels', 'conversations', 'conversation']) {
+        void qc.invalidateQueries({ queryKey: [key] });
+      }
+      setDeleting(null);
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, 'The label was not deleted. Try again.')),
+  });
+
+  return (
+    <>
+      <Section title="Labels" description="Add labels to a chat from its details in the inbox.">
+        {labels.data?.map((label) => (
+          <SectionRow key={label.id}>
+            <span className="cut flex-1" title={label.name}>
+              {label.name}
+            </span>
+            {canDelete && (
+              <IconButton label={`Delete ${label.name}`} onClick={() => setDeleting(label)}>
+                <Trash2 className="h-4 w-4" />
+              </IconButton>
+            )}
+          </SectionRow>
+        ))}
+        {labels.isError && !labels.data && (
+          <SectionRow role="alert">
+            <span className="flex-1">Labels did not load. {loadProblem(labels.error)}</span>
+            <Button size="sm" variant="outline" onClick={() => void labels.refetch()}>
+              Try again
+            </Button>
+          </SectionRow>
+        )}
+        {labels.isPending && <SectionRow className="soft">Loading…</SectionRow>}
+        {labels.data?.length === 0 && <SectionRow className="soft">No labels yet.</SectionRow>}
+      </Section>
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete the label “${deleting.name}”?`}
+          description="It is taken off every chat, for your whole team. The chats stay."
+          action="Delete label"
+          pending={remove.isPending}
+          onConfirm={() => remove.mutate(deleting)}
+          onClose={() => setDeleting(null)}
+        />
+      )}
     </>
   );
 }

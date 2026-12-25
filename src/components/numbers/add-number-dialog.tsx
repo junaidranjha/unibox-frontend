@@ -14,16 +14,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import { numbersApi } from '@/lib/api/endpoints';
+import { apiErrorMessage } from '@/lib/api/errors';
+import { phoneWithCountry, required } from '@/lib/forms';
 
+const metaId = (what: string) => required(`Enter the ${what}`).regex(/^\d+$/, 'This is a number, without spaces');
 const schema = z.object({
-  displayName: z.string().min(1),
-  displayPhone: z.string().min(5),
-  phoneNumberId: z.string().min(1),
-  wabaId: z.string().min(1),
-  accessToken: z.string().min(1),
+  displayName: required('Give the number a name'),
+  displayPhone: phoneWithCountry,
+  phoneNumberId: metaId('phone number ID'),
+  wabaId: metaId('account ID'),
+  accessToken: required('Enter the access token', 2000),
 });
 type FormValues = z.infer<typeof schema>;
 
@@ -33,62 +35,82 @@ interface Props {
 }
 
 export function AddNumberDialog({ open, onOpenChange }: Props): JSX.Element {
-  const qc = useQueryClient();
-  const form = useForm<FormValues>({ resolver: zodResolver(schema) });
-
-  const mutation = useMutation({
-    mutationFn: numbersApi.create,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
-      toast.success('Number connected');
-      form.reset();
-      onOpenChange(false);
-    },
-    onError: (err: unknown) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      toast.error(String((err as any)?.response?.data?.message ?? 'Could not add number'));
-    },
-  });
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Connect a WhatsApp number</DialogTitle>
-          <DialogDescription>
-            Grab these from your Meta WhatsApp Business Platform dashboard.
-          </DialogDescription>
+          <DialogDescription>You find these in your Meta WhatsApp Business account.</DialogDescription>
         </DialogHeader>
-        <form className="space-y-3" onSubmit={form.handleSubmit((v) => mutation.mutate(v))}>
-          {[
-            ['displayName', 'Display name', 'e.g. Sales'],
-            ['displayPhone', 'Phone (E.164)', '+14155550123'],
-            ['phoneNumberId', 'Meta phone_number_id', '1234567890'],
-            ['wabaId', 'WABA ID', '0987654321'],
-            ['accessToken', 'Access token', 'EAAG…'],
-          ].map(([name, label, placeholder]) => (
-            <div key={name} className="space-y-1">
-              <Label htmlFor={name}>{label}</Label>
-              <Input
-                id={name}
-                placeholder={placeholder}
-                {...form.register(name as keyof FormValues)}
-              />
-              {form.formState.errors[name as keyof FormValues] && (
-                <p className="text-xs text-destructive">Required</p>
-              )}
-            </div>
-          ))}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={mutation.isPending}>
-              Connect
-            </Button>
-          </DialogFooter>
-        </form>
+        {/* Gone when the dialog closes, and the access token with it. */}
+        <MetaDetails onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
+  );
+}
+
+function MetaDetails({ onClose }: { onClose: () => void }): JSX.Element {
+  const qc = useQueryClient();
+  const form = useForm<FormValues>({ resolver: zodResolver(schema) });
+  const { errors } = form.formState;
+
+  const connect = useMutation({
+    mutationFn: numbersApi.create,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
+      toast.success('Number connected');
+      onClose();
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, 'The number was not added. Try again.')),
+  });
+
+  return (
+    <form className="space-y-2" onSubmit={form.handleSubmit((v) => connect.mutate(v))}>
+      <Field
+        id="displayName"
+        label="Name for your team"
+        placeholder="For example, Sales"
+        error={errors.displayName?.message}
+        {...form.register('displayName')}
+      />
+      <Field
+        id="displayPhone"
+        label="Phone number with country code"
+        type="tel"
+        placeholder="+1 415 555 0123"
+        error={errors.displayPhone?.message}
+        {...form.register('displayPhone')}
+      />
+      <Field
+        id="phoneNumberId"
+        label="Phone number ID"
+        inputMode="numeric"
+        error={errors.phoneNumberId?.message}
+        {...form.register('phoneNumberId')}
+      />
+      <Field
+        id="wabaId"
+        label="WhatsApp Business account ID"
+        inputMode="numeric"
+        error={errors.wabaId?.message}
+        {...form.register('wabaId')}
+      />
+      <Field
+        id="accessToken"
+        label="Access token"
+        type="password"
+        autoComplete="off"
+        error={errors.accessToken?.message}
+        {...form.register('accessToken')}
+      />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={connect.isPending}>
+          Connect
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

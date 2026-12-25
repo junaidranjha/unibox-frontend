@@ -1,54 +1,186 @@
 @tailwind base;
-@tailwind components;
-@tailwind utilities;
 
+/* Every colour has a light and a dark value here. Components use the variable, never a raw colour.
+   The rules behind these values are in docs/ui-rules.md of the workspace repo. */
 @layer base {
   :root {
+    color-scheme: light;
+
+    /* For Tailwind classes (see tailwind.config.ts) */
     --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
+    --foreground: 240 3% 12%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
-    --primary: 142 76% 36%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 142 76% 36%;
-    --radius: 0.5rem;
+    --card-foreground: 240 3% 12%;
+    --primary: 145 76% 25%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 4% 94%;
+    --secondary-foreground: 240 3% 12%;
+    --muted: 240 4% 95%;
+    --muted-foreground: 240 4% 40%;
+    --accent: 240 4% 94%;
+    --accent-foreground: 240 3% 12%;
+    --destructive: 3 83% 41%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 4% 90%;
+    --input: 240 3% 56%;
+    --ring: 145 76% 25%;
+    --radius: 0.625rem;
+
+    /* Surfaces and text */
+    --win: #ffffff;
+    --side: #f2f2f1;
+    --bar: rgb(255 255 255 / 0.86);
+    --menu: rgb(250 250 250 / 0.9);
+    --menu-solid: #fafafa;
+    --ink: #1d1d1f;
+    --soft: #62626a;
+    --line: rgb(0 0 0 / 0.1);
+    --fill: rgb(0 0 0 / 0.055);
+    --fill-strong: rgb(0 0 0 / 0.09);
+    --control: #ffffff;
+    --segment: #ffffff;
+    --field: #ffffff;
+    --avatar: #e3e3e7;
+    --avatar-ink: #4b4b53;
+
+    /* Meaning */
+    --brand: #0f7038;
+    --on-brand: #ffffff;
+    --bubble-in: #ebebed;
+    --bubble-in-soft: #595960;
+    --read: #a5ecff;
+    --note: #fff3b8;
+    --note-ink: #4a3b00;
+    --note-button: #735900;
+    --on-note-button: #ffffff;
+    --note-segment: #fffdf5;
+    --bad: #c01c12;
+    --bad-fill: #fdeceb;
+
+    --lift: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.09);
+    --float: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 10px 30px rgb(0 0 0 / 0.2);
+    /* How much of a number's colour goes into a tint. */
+    --tint-strength: 12%;
+    --on-tint-soft: #55555d;
   }
 
   .dark {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 5%;
-    --card-foreground: 0 0% 98%;
-    --primary: 142 71% 45%;
-    --primary-foreground: 240 10% 3.9%;
-    --secondary: 240 3.7% 15.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 240 3.7% 15.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62% 45%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 142 71% 45%;
+    color-scheme: dark;
+
+    --background: 240 3% 12%;
+    --foreground: 240 8% 95%;
+    --card: 240 3% 12%;
+    --card-foreground: 240 8% 95%;
+    --primary: 143 57% 54%;
+    --primary-foreground: 143 54% 5%;
+    --secondary: 240 3% 20%;
+    --secondary-foreground: 240 8% 95%;
+    --muted: 240 3% 18%;
+    --muted-foreground: 240 4% 69%;
+    --accent: 240 3% 20%;
+    --accent-foreground: 240 8% 95%;
+    --destructive: 5 100% 77%;
+    --destructive-foreground: 5 80% 10%;
+    --border: 240 3% 23%;
+    --input: 240 3% 46%;
+    --ring: 143 57% 54%;
+
+    --win: #1d1d1f;
+    --side: #161618;
+    --bar: rgb(29 29 31 / 0.84);
+    --menu: rgb(48 48 51 / 0.9);
+    --menu-solid: #303033;
+    --ink: #f2f2f4;
+    --soft: #adadb4;
+    --line: rgb(255 255 255 / 0.11);
+    --fill: rgb(255 255 255 / 0.09);
+    --fill-strong: rgb(255 255 255 / 0.15);
+    --control: #3a3a3d;
+    --segment: #5c5c61;
+    --field: #29292b;
+    --avatar: #434348;
+    --avatar-ink: #e2e2e7;
+
+    --brand: #45cc78;
+    --on-brand: #06140b;
+    --bubble-in: #343437;
+    --bubble-in-soft: #bcbcc3;
+    --note: #3d3514;
+    --note-ink: #f7e8ae;
+    --note-button: #ecce57;
+    --on-note-button: #241c00;
+    --note-segment: #1f1a06;
+    --bad: #ff9087;
+    --bad-fill: #40201f;
+
+    --lift: 0 0 0 0.5px rgb(255 255 255 / 0.12), 0 1px 2px rgb(0 0 0 / 0.3);
+    --float: 0 0 0 0.5px rgb(255 255 255 / 0.18), 0 10px 30px rgb(0 0 0 / 0.2);
+    --tint-strength: 34%;
+    --on-tint-soft: #c4c4cb;
+  }
+
+  /* The colour of one of the user's numbers: --n for its name and marks, --n-fill behind white text. */
+  [data-color='BLUE'] { --nl: #0a5fcc; --nd: #78b5ff; --fl: #0a62d3; --fd: #1561c4; }
+  [data-color='PURPLE'] { --nl: #7a3bc0; --nd: #cba4ff; --fl: #7d3fc4; --fd: #7a42bf; }
+  [data-color='ORANGE'] { --nl: #a54507; --nd: #ffac70; --fl: #b04a08; --fd: #a4480b; }
+  [data-color='PINK'] { --nl: #b3246e; --nd: #ff9dcb; --fl: #c02a78; --fd: #b02a6e; }
+  [data-color='CYAN'] { --nl: #0a6a7d; --nd: #5fd0e6; --fl: #0b7085; --fd: #10697c; }
+  [data-color='BROWN'] { --nl: #7a4f2b; --nd: #dcb48e; --fl: #845630; --fd: #7d5433; }
+  [data-color='INDIGO'] { --nl: #4a45c4; --nd: #b1b0ff; --fl: #4f4acb; --fd: #514dc2; }
+  [data-color='SLATE'] { --nl: #4c5a6b; --nd: #b4c3d6; --fl: #526173; --fd: #526072; }
+  [data-color] {
+    --n: var(--nl);
+    --n-fill: var(--fl);
+    --n-tint: color-mix(in srgb, var(--n-fill) var(--tint-strength), var(--win));
+    --n-hole: #ffffff;
+  }
+  .dark [data-color] {
+    --n: var(--nd);
+    --n-fill: var(--fd);
+    --n-hole: #1d1d1f;
   }
 
   * {
     @apply border-border;
   }
 
+  html {
+    accent-color: var(--brand);
+  }
+
   body {
     @apply bg-background text-foreground;
+    /* Macs use Apple's own font. Other computers use Inter, which layout.tsx loads. */
+    font-family: -apple-system, BlinkMacSystemFont, var(--font-inter), 'Segoe UI', sans-serif;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 1px;
+  }
+
+  ::placeholder {
+    color: var(--soft);
+    opacity: 1;
+  }
+
+  @media (prefers-contrast: more) {
+    :root { --line: #77777d; --soft: #3e3e44; }
+    .dark { --line: #8c8c93; --soft: #d6d6db; }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    :root,
+    .dark { --bar: var(--win); --menu: var(--menu-solid); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }

@@ -4,178 +4,161 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { PageBody, Section, SectionRow } from '@/components/dashboard/section';
 import { Topbar } from '@/components/dashboard/topbar';
+import { isManager } from '@/components/inbox/conversation-menu';
 import { InviteDialog } from '@/components/team/invite-dialog';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { IconButton } from '@/components/ui/icon-button';
+import { PersonAvatar } from '@/components/ui/person-avatar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { invitesApi, membersApi } from '@/lib/api/endpoints';
+import { apiErrorMessage, loadProblem } from '@/lib/api/errors';
+import { ROLE_NAMES } from '@/lib/format';
 import { useAuthStore } from '@/lib/stores/auth.store';
-import { initials } from '@/lib/utils';
-import type { Role } from '@/types/api';
+import type { Member, Role } from '@/types/api';
 
 export default function TeamPage(): JSX.Element {
   const user = useAuthStore((s) => s.user);
-  const canManage = user?.role === 'OWNER' || user?.role === 'ADMIN';
+  const canManage = isManager(user);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [removing, setRemoving] = useState<Member | null>(null);
 
   const qc = useQueryClient();
   const members = useQuery({ queryKey: ['members'], queryFn: membersApi.list });
-  const invites = useQuery({
-    queryKey: ['invites'],
-    queryFn: invitesApi.list,
-    enabled: canManage,
-  });
+  const invites = useQuery({ queryKey: ['invites'], queryFn: invitesApi.list, enabled: canManage });
+  const pending = invites.data?.filter((i) => i.status === 'PENDING') ?? [];
 
   const updateRole = useMutation({
     mutationFn: ({ id, role }: { id: string; role: Role }) => membersApi.updateRole(id, role),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['members'] });
-      toast.success('Role updated');
-    },
+    onSuccess: () => toast.success('Role changed'),
+    onError: (err) => toast.error(apiErrorMessage(err, 'The role was not changed. Try again.')),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['members'] }),
   });
   const remove = useMutation({
-    mutationFn: membersApi.remove,
+    mutationFn: (m: Member) => membersApi.remove(m.id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['members'] });
-      toast.success('Member removed');
+      void qc.invalidateQueries({ queryKey: ['members'] });
+      setRemoving(null);
     },
+    onError: (err) => toast.error(apiErrorMessage(err, 'They were not removed. Try again.')),
   });
-  const revokeInvite = useMutation({
+  const cancelInvite = useMutation({
     mutationFn: invitesApi.revoke,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['invites'] });
-      toast.success('Invite revoked');
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['invites'] }),
+    onError: (err) => toast.error(apiErrorMessage(err, 'The invite was not cancelled. Try again.')),
   });
 
   return (
     <>
       <Topbar title="Team" />
-      <div className="flex-1 space-y-8 overflow-y-auto p-6">
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Members</h2>
-            {canManage && (
+      <PageBody>
+        <Section
+          title="People"
+          description="Agents see only the numbers they are given. Owners and admins see every number."
+          action={
+            canManage && (
               <Button onClick={() => setInviteOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" /> Invite
+                <Plus className="h-4 w-4" /> Invite someone
               </Button>
-            )}
-          </div>
-          <div className="overflow-hidden rounded-lg border">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-2">Name</th>
-                  <th className="px-4 py-2">Email</th>
-                  <th className="px-4 py-2">Role</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {members.isLoading &&
-                  Array.from({ length: 3 }).map((_, i) => (
-                    <tr key={i}>
-                      <td colSpan={4} className="p-3">
-                        <Skeleton className="h-5 w-full" />
-                      </td>
-                    </tr>
-                  ))}
-                {members.data?.map((m) => (
-                  <tr key={m.id} className="border-t">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <Avatar className="h-8 w-8">
-                          <AvatarFallback>{initials(m.name)}</AvatarFallback>
-                        </Avatar>
-                        <div className="font-medium">{m.name}</div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">{m.email}</td>
-                    <td className="px-4 py-3">
-                      {canManage && m.role !== 'OWNER' && m.userId !== user?.id ? (
-                        <select
-                          value={m.role}
-                          onChange={(e) =>
-                            updateRole.mutate({ id: m.id, role: e.target.value as Role })
-                          }
-                          className="h-8 rounded-md border bg-background px-2 text-xs"
-                        >
-                          <option value="ADMIN">Admin</option>
-                          <option value="AGENT">Agent</option>
-                        </select>
-                      ) : (
-                        <Badge variant="muted">{m.role}</Badge>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {canManage && m.role !== 'OWNER' && m.userId !== user?.id && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            if (confirm(`Remove ${m.name}?`)) remove.mutate(m.id);
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+            )
+          }
+        >
+          {members.isPending &&
+            [0, 1, 2].map((i) => (
+              <SectionRow key={i}>
+                <Skeleton className="h-6 w-full" />
+              </SectionRow>
+            ))}
+          {members.isError && !members.data && (
+            <SectionRow role="alert">
+              <span className="flex-1">Your team did not load. {loadProblem(members.error)}</span>
+              <Button size="sm" variant="outline" onClick={() => void members.refetch()}>
+                Try again
+              </Button>
+            </SectionRow>
+          )}
+          {members.data?.map((m) => {
+            const editable = canManage && m.role !== 'OWNER' && m.userId !== user?.id;
+            return (
+              <SectionRow key={m.id}>
+                <PersonAvatar name={m.name} size="s" />
+                <div className="min-w-0 flex-1">
+                  <div className="cut font-semibold" title={m.name}>
+                    {m.name}
+                    {m.userId === user?.id && <span className="soft font-normal"> (you)</span>}
+                  </div>
+                  <div className="soft cut text-xs">{m.email}</div>
+                </div>
+                {editable ? (
+                  <>
+                    <select
+                      aria-label={`Role of ${m.name}`}
+                      value={m.role}
+                      onChange={(e) => updateRole.mutate({ id: m.id, role: e.target.value as Role })}
+                      className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="ADMIN">{ROLE_NAMES.ADMIN}</option>
+                      <option value="AGENT">{ROLE_NAMES.AGENT}</option>
+                    </select>
+                    <IconButton label={`Remove ${m.name}`} onClick={() => setRemoving(m)}>
+                      <Trash2 className="h-4 w-4" />
+                    </IconButton>
+                  </>
+                ) : (
+                  <span className="soft text-xs">{ROLE_NAMES[m.role]}</span>
+                )}
+              </SectionRow>
+            );
+          })}
+        </Section>
 
-        {canManage && (
-          <section>
-            <h2 className="mb-3 text-sm font-semibold">Pending invites</h2>
-            <div className="overflow-hidden rounded-lg border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
-                  <tr>
-                    <th className="px-4 py-2">Email</th>
-                    <th className="px-4 py-2">Role</th>
-                    <th className="px-4 py-2">Status</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {invites.data?.filter((i) => i.status === 'PENDING').map((i) => (
-                    <tr key={i.id} className="border-t">
-                      <td className="px-4 py-3 font-medium">{i.email}</td>
-                      <td className="px-4 py-3">{i.role}</td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        Expires {new Date(i.expiresAt).toLocaleDateString()}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => revokeInvite.mutate(i.id)}
-                        >
-                          Revoke
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                  {invites.data && invites.data.filter((i) => i.status === 'PENDING').length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="p-6 text-center text-muted-foreground">
-                        No pending invites.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+        {invites.isError && !invites.data && (
+          <Section title="Waiting to join">
+            <SectionRow role="alert">
+              <span className="flex-1">Open invites did not load. {loadProblem(invites.error)}</span>
+              <Button size="sm" variant="outline" onClick={() => void invites.refetch()}>
+                Try again
+              </Button>
+            </SectionRow>
+          </Section>
         )}
-      </div>
+        {pending.length > 0 && (
+          <Section title="Waiting to join" description="To get a new link, invite the same person again.">
+            {pending.map((i) => (
+              <SectionRow key={i.id}>
+                <div className="min-w-0 flex-1">
+                  <div className="cut font-medium">{i.email}</div>
+                  <div className="soft text-xs">
+                    {ROLE_NAMES[i.role]}, link works until {new Date(i.expiresAt).toLocaleDateString()}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={cancelInvite.isPending}
+                  onClick={() => cancelInvite.mutate(i.id)}
+                >
+                  Cancel invite
+                </Button>
+              </SectionRow>
+            ))}
+          </Section>
+        )}
+      </PageBody>
 
       <InviteDialog open={inviteOpen} onOpenChange={setInviteOpen} />
+      {removing && (
+        <ConfirmDialog
+          title={`Remove ${removing.name}?`}
+          description="They can no longer open this workspace. Their messages, notes and chats stay."
+          action={`Remove ${removing.name}`}
+          pending={remove.isPending}
+          onConfirm={() => remove.mutate(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </>
   );
 }

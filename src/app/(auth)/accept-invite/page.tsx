@@ -1,7 +1,8 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { useForm } from 'react-hook-form';
@@ -9,72 +10,127 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import { authApi } from '@/lib/api/endpoints';
-import { apiErrorMessage } from '@/lib/api/errors';
+import { apiErrorMessage, apiErrorStatus, loadProblem } from '@/lib/api/errors';
+import { newPassword, required } from '@/lib/forms';
 import { useAuthStore } from '@/lib/stores/auth.store';
-
-const schema = z.object({
-  name: z.string().min(1, 'Name required'),
-  password: z.string().min(8, 'At least 8 characters'),
-});
-type FormValues = z.infer<typeof schema>;
+import type { InvitePreview } from '@/types/api';
 
 export default function AcceptInvitePage(): JSX.Element {
   // useSearchParams needs a Suspense boundary for the production build.
   return (
     <Suspense>
-      <AcceptInviteForm />
+      <Invitation />
     </Suspense>
   );
 }
 
-function AcceptInviteForm(): JSX.Element {
-  const router = useRouter();
+function Invitation(): JSX.Element {
   const token = useSearchParams().get('token') ?? '';
-  const setSession = useAuthStore((s) => s.setSession);
-  const form = useForm<FormValues>({ resolver: zodResolver(schema) });
+  const invite = useQuery({
+    queryKey: ['invite', token],
+    queryFn: () => authApi.previewInvite(token),
+    enabled: !!token,
+    retry: false,
+    staleTime: Infinity,
+  });
 
-  const mutation = useMutation({
-    mutationFn: (v: FormValues) => authApi.acceptInvite({ ...v, token }),
+  if (invite.data) return <Join token={token} invite={invite.data} />;
+  if (token && invite.isPending) return <p className="soft text-center text-sm">Checking your invite…</p>;
+
+  const status = apiErrorStatus(invite.error) ?? 0;
+  const invalid = !token || (status >= 400 && status < 500);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{invalid ? 'This invite cannot be used' : 'Your invite did not load'}</CardTitle>
+        <CardDescription role="alert">
+          {invalid
+            ? apiErrorMessage(invite.error, 'The link is not complete. Copy all of it, or ask for a new one.')
+            : loadProblem(invite.error)}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {invalid ? (
+          <Button asChild variant="outline" className="w-full">
+            <Link href="/login">Go to sign in</Link>
+          </Button>
+        ) : (
+          <Button variant="outline" className="w-full" onClick={() => void invite.refetch()}>
+            Try again
+          </Button>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Join({ token, invite }: { token: string; invite: InvitePreview }): JSX.Element {
+  const { hasAccount } = invite;
+  const router = useRouter();
+  const setSession = useAuthStore((s) => s.setSession);
+  const schema = z.object({
+    name: hasAccount ? z.string() : required('Enter your name'),
+    password: hasAccount ? z.string().min(1, 'Enter your password') : newPassword,
+  });
+  const form = useForm<z.infer<typeof schema>>({
+    resolver: zodResolver(schema),
+    defaultValues: { name: '', password: '' },
+  });
+  const { errors } = form.formState;
+
+  const join = useMutation({
+    mutationFn: (v: z.infer<typeof schema>) =>
+      // An existing account keeps its own name; the server only needs something here.
+      authApi.acceptInvite({ token, password: v.password, name: v.name || invite.email }),
     onSuccess: (data) => {
       setSession(data.user, data.tokens);
       toast.success(`Welcome to ${data.user.organizationName}`);
       router.replace('/inbox');
     },
-    onError: (err) => toast.error(apiErrorMessage(err, 'Invite could not be accepted')),
   });
-
-  if (!token) return <p className="text-center text-sm text-destructive">Missing invite token.</p>;
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Join your team</CardTitle>
+        <CardTitle>Join {invite.organizationName}</CardTitle>
         <CardDescription>
-          New to Unibox? Choose a password. If your email already has a Unibox account, enter that
-          account&apos;s existing password.
+          {invite.invitedByName} invited <b className="font-semibold">{invite.email}</b>.{' '}
+          {hasAccount
+            ? 'You already have a Unibox account with this email. Enter its password.'
+            : 'Choose a password to sign in with.'}
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="space-y-4" onSubmit={form.handleSubmit((v) => mutation.mutate(v))}>
-          <div className="space-y-1.5">
-            <Label htmlFor="name">Your name</Label>
-            <Input id="name" {...form.register('name')} />
-            {form.formState.errors.name && (
-              <p className="text-xs text-destructive">{form.formState.errors.name.message}</p>
-            )}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="password">Password (new, or your existing one)</Label>
-            <Input id="password" type="password" {...form.register('password')} />
-            {form.formState.errors.password && (
-              <p className="text-xs text-destructive">{form.formState.errors.password.message}</p>
-            )}
-          </div>
-          <Button type="submit" className="w-full" disabled={mutation.isPending}>
-            Accept invite
+        <form className="space-y-3" noValidate onSubmit={form.handleSubmit((v) => join.mutate(v))}>
+          {/* So that password managers save the right account. */}
+          <input type="email" autoComplete="username" value={invite.email} readOnly hidden />
+          {!hasAccount && (
+            <Field
+              id="name"
+              label="Your name"
+              autoComplete="name"
+              error={errors.name?.message}
+              {...form.register('name')}
+            />
+          )}
+          <Field
+            id="password"
+            label={hasAccount ? 'Your password' : 'Choose a password'}
+            type="password"
+            autoComplete={hasAccount ? 'current-password' : 'new-password'}
+            hint={hasAccount ? undefined : 'At least 8 characters'}
+            error={errors.password?.message}
+            {...form.register('password')}
+          />
+          {join.error && (
+            <p role="alert" className="text-sm text-destructive">
+              {apiErrorMessage(join.error, 'Unibox cannot be reached. Check your internet connection.')}
+            </p>
+          )}
+          <Button type="submit" className="w-full" disabled={join.isPending}>
+            {join.isPending ? 'Joining…' : `Join ${invite.organizationName}`}
           </Button>
         </form>
       </CardContent>

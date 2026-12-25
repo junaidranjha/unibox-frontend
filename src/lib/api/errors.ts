@@ -1,13 +1,22 @@
 import axios from 'axios';
 
+export const SERVER_PROBLEM = 'Unibox had a problem. Try again in a moment.';
+
+export function apiErrorStatus(err: unknown): number | undefined {
+  return axios.isAxiosError(err) ? err.response?.status : undefined;
+}
+
 /** The backend's own message for a failed request, or `fallback` if it did not send one. */
 export function apiErrorMessage(err: unknown, fallback: string): string {
   if (!axios.isAxiosError<{ message?: string | string[] }>(err)) return fallback;
+  const status = err.response?.status;
+  if (status === 429) return 'Too many tries. Wait a minute, then try again.';
+  if (status === 500) return SERVER_PROBLEM; // it only says "Internal server error"
   const message = err.response?.data?.message;
   if (Array.isArray(message)) return message.join('\n') || fallback;
   return message || fallback;
 }
 
-export function apiErrorStatus(err: unknown): number | undefined {
-  return axios.isAxiosError(err) ? err.response?.status : undefined;
-}
+/** Why something did not load: our server's fault, or no answer at all. */
+export const loadProblem = (err: unknown): string =>
+  apiErrorStatus(err) ? SERVER_PROBLEM : 'Check your internet connection.';

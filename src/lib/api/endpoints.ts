@@ -3,12 +3,21 @@ import type {
   AuthResponse,
   ConnectionStatus,
   Conversation,
+  ConversationCounts,
+  ConversationScope,
+  ConversationStatus,
   CreatedInvite,
   Invite,
+  InvitePreview,
+  Label,
   Member,
+  Mentionable,
   Message,
+  Note,
+  NumberColor,
   Paginated,
   Role,
+  SavedReply,
   WhatsAppNumber,
 } from '@/types/api';
 
@@ -27,6 +36,10 @@ export interface PublicConfig {
   };
 }
 
+/** Connecting waits for WhatsApp, and files take long on a slow line. */
+const SLOW = { timeout: 90_000 };
+const UPLOAD = { timeout: 5 * 60_000 };
+
 export const configApi = {
   get: () => api.get<PublicConfig>('/config').then((r) => r.data),
 };
@@ -36,6 +49,8 @@ export const authApi = {
     api.post<AuthResponse>('/auth/signup', body).then((r) => r.data),
   login: (body: { email: string; password: string }) =>
     api.post<AuthResponse>('/auth/login', body).then((r) => r.data),
+  previewInvite: (token: string) =>
+    api.post<InvitePreview>('/auth/invite-preview', { token }).then((r) => r.data),
   acceptInvite: (body: { token: string; password: string; name: string }) =>
     api.post<AuthResponse>('/auth/accept-invite', body).then((r) => r.data),
   /** Takes the token because the local session is already cleared when this is sent. */
@@ -72,27 +87,30 @@ export const numbersApi = {
     displayName: string;
     accessToken: string;
   }) => api.post<WhatsAppNumber>('/whatsapp-numbers', body).then((r) => r.data),
-  update: (id: string, body: Partial<{ displayName: string; accessToken: string; isActive: boolean }>) =>
+  update: (id: string, body: Partial<{ displayName: string; accessToken: string; isActive: boolean; color: NumberColor }>) =>
     api.patch<WhatsAppNumber>(`/whatsapp-numbers/${id}`, body).then((r) => r.data),
   remove: (id: string) => api.delete<void>(`/whatsapp-numbers/${id}`).then((r) => r.data),
   assignUsers: (id: string, userIds: string[]) =>
     api.put<WhatsAppNumber>(`/whatsapp-numbers/${id}/assignments`, { userIds }).then((r) => r.data),
   embeddedSignup: (body: { code: string; wabaId: string; phoneNumberId: string }) =>
-    api.post<WhatsAppNumber>('/whatsapp-numbers/embedded-signup', body).then((r) => r.data),
+    api.post<WhatsAppNumber>('/whatsapp-numbers/embedded-signup', body, SLOW).then((r) => r.data),
   threeSixtyOnboardingUrl: (redirectUrl: string) =>
     api
       .get<{ url: string }>('/whatsapp-numbers/360dialog/onboarding-url', { params: { redirectUrl } })
       .then((r) => r.data),
   threeSixtyConnect: (channelId: string) =>
-    api.post<WhatsAppNumber>('/whatsapp-numbers/360dialog/connect', { channelId }).then((r) => r.data),
+    api.post<WhatsAppNumber>('/whatsapp-numbers/360dialog/connect', { channelId }, SLOW).then((r) => r.data),
   // Unofficial (self-hosted gateway) QR / pairing-code onboarding.
   connectUnofficial: (body: {
     displayName: string;
     displayPhone: string;
     engine?: 'BAILEYS' | 'WWEBJS';
-  }) => api.post<WhatsAppNumber>('/whatsapp-numbers/unofficial/connect', body).then((r) => r.data),
+  }) => api.post<WhatsAppNumber>('/whatsapp-numbers/unofficial/connect', body, SLOW).then((r) => r.data),
   connectionStatus: (id: string) =>
     api.get<ConnectionStatus>(`/whatsapp-numbers/${id}/connection`).then((r) => r.data),
+  /** Link an existing number again. It keeps its chats. Then poll connectionStatus. */
+  reconnect: (id: string) =>
+    api.post<ConnectionStatus>(`/whatsapp-numbers/${id}/reconnect`, undefined, SLOW).then((r) => r.data),
   requestPairingCode: (id: string, phoneNumber: string) =>
     api
       .post<{ pairingCode: string; status: string }>(`/whatsapp-numbers/${id}/pairing-code`, { phoneNumber })
@@ -104,18 +122,61 @@ export const numbersApi = {
 };
 
 export const conversationsApi = {
-  list: (params: { whatsappNumberId?: string; scope?: string; page?: number; limit?: number }) =>
-    api.get<Paginated<Conversation>>('/conversations', { params }).then((r) => r.data),
+  list: (params: {
+    q?: string;
+    whatsappNumberId?: string;
+    scope?: ConversationScope;
+    page?: number;
+    limit?: number;
+  }) => api.get<Paginated<Conversation>>('/conversations', { params }).then((r) => r.data),
+  counts: () => api.get<ConversationCounts>('/conversations/counts').then((r) => r.data),
   get: (id: string) => api.get<Conversation>(`/conversations/${id}`).then((r) => r.data),
+  /** The same customer's chats on your other numbers. */
+  related: (id: string) =>
+    api.get<Conversation[]>(`/conversations/${id}/related`).then((r) => r.data),
   listMessages: (id: string, params?: { limit?: number; before?: string }) =>
     api.get<Message[]>(`/conversations/${id}/messages`, { params }).then((r) => r.data),
-  send: (id: string, text: string) =>
-    api.post<Message>(`/conversations/${id}/messages`, { text }).then((r) => r.data),
+  /** Repeating a request with the same clientId never sends a second message. */
+  send: (id: string, body: { text: string; clientId: string }) =>
+    api.post<Message>(`/conversations/${id}/messages`, body, SLOW).then((r) => r.data),
+  sendFile: (id: string, body: { file: File; caption: string; clientId: string }) => {
+    const form = new FormData();
+    form.append('file', body.file, body.file.name);
+    if (body.caption) form.append('caption', body.caption);
+    form.append('clientId', body.clientId);
+    return api.post<Message>(`/conversations/${id}/messages/media`, form, UPLOAD).then((r) => r.data);
+  },
+  retry: (id: string, messageId: string) =>
+    api.post<Message>(`/conversations/${id}/messages/${messageId}/retry`, undefined, UPLOAD).then((r) => r.data),
   markRead: (id: string) => api.post<void>(`/conversations/${id}/read`).then((r) => r.data),
-  updateStatus: (id: string, status: 'OPEN' | 'RESOLVED' | 'SNOOZED') =>
+  updateStatus: (id: string, status: ConversationStatus) =>
     api.patch<Conversation>(`/conversations/${id}/status`, { status }).then((r) => r.data),
   assign: (id: string, userId?: string) =>
     api.post<Conversation>(`/conversations/${id}/assignment`, { userId }).then((r) => r.data),
   unassign: (id: string) =>
     api.delete<Conversation>(`/conversations/${id}/assignment`).then((r) => r.data),
+  notes: (id: string) => api.get<Note[]>(`/conversations/${id}/notes`).then((r) => r.data),
+  addNote: (id: string, body: { text: string; mentionedUserIds: string[] }) =>
+    api.post<Note>(`/conversations/${id}/notes`, body).then((r) => r.data),
+  mentionable: (id: string) =>
+    api.get<Mentionable[]>(`/conversations/${id}/mentionable`).then((r) => r.data),
+  addLabel: (id: string, labelId: string) =>
+    api.put<unknown>(`/conversations/${id}/labels/${labelId}`).then(() => undefined),
+  removeLabel: (id: string, labelId: string) =>
+    api.delete<unknown>(`/conversations/${id}/labels/${labelId}`).then(() => undefined),
+};
+
+export const labelsApi = {
+  list: () => api.get<Label[]>('/labels').then((r) => r.data),
+  create: (name: string) => api.post<Label>('/labels', { name }).then((r) => r.data),
+  remove: (id: string) => api.delete<unknown>(`/labels/${id}`).then(() => undefined),
+};
+
+export const savedRepliesApi = {
+  list: () => api.get<SavedReply[]>('/saved-replies').then((r) => r.data),
+  create: (body: { title: string; text: string }) =>
+    api.post<SavedReply>('/saved-replies', body).then((r) => r.data),
+  update: (id: string, body: { title: string; text: string }) =>
+    api.put<SavedReply>(`/saved-replies/${id}`, body).then((r) => r.data),
+  remove: (id: string) => api.delete<unknown>(`/saved-replies/${id}`).then(() => undefined),
 };

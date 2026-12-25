@@ -1,29 +1,86 @@
 'use client';
 
-import { useState } from 'react';
+import { FileText, Image as ImageIcon, Mic, Video } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { isExpiredMediaUrl, resolveMediaUrl } from '@/lib/api/media';
-import type { Message } from '@/types/api';
+import { useObjectUrl } from '@/lib/hooks/use-object-url';
+import type { ShownMessage } from '@/lib/timeline';
+import { VoicePlayer } from './voice-player';
 
-const MEDIA_TYPES = ['IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT'];
+const KINDS = {
+  IMAGE: { name: 'Photo', icon: ImageIcon },
+  VIDEO: { name: 'Video', icon: Video },
+  AUDIO: { name: 'Audio', icon: Mic },
+  DOCUMENT: { name: 'Document', icon: FileText },
+} as const;
+type MediaType = keyof typeof KINDS;
 
-export function hasMedia(message: Message): message is Message & { mediaUrl: string } {
-  return !!message.mediaUrl && MEDIA_TYPES.includes(message.type);
-}
+/** Incoming files are fetched just after the message; give that this long before giving up. */
+const ARRIVING_MS = 90_000;
+
+export const isMedia = (message: ShownMessage): message is ShownMessage & { type: MediaType } =>
+  message.type in KINDS;
+
+/** Pictures fill their bubble; everything else sits inside it. */
+export const isPicture = (message: ShownMessage): boolean =>
+  (message.type === 'IMAGE' || message.type === 'VIDEO') && !!(message.mediaUrl || message.outgoing?.file);
 
 interface Props {
-  message: Message & { mediaUrl: string };
-  /** Resolves to a different link than `failedUrl`, or null if there is none to try. */
-  getNewUrl: (messageId: string, failedUrl: string) => Promise<string | null>;
+  message: ShownMessage & { type: MediaType };
+  /** Resolves to a newly signed link, or null if there is none. */
+  getNewUrl: (messageId: string) => Promise<string | null>;
 }
 
 export function MessageMedia({ message, getNewUrl }: Props): JSX.Element {
+  // Keep showing our own copy after the server has the file, so the picture does not flash.
+  const [file] = useState(message.outgoing?.file);
+  const local = useObjectUrl(file);
+  if (file && !local) return <Missing message={message} hint="Loading…" />;
+
+  if (local) return <Media key={local} message={message} src={local} getNewUrl={getNewUrl} />;
+  if (message.mediaUrl) {
+    return <Media message={message} src={resolveMediaUrl(message.mediaUrl)} getNewUrl={getNewUrl} />;
+  }
+  return <Arriving message={message} />;
+}
+
+function Arriving({ message }: { message: Props['message'] }): JSX.Element {
+  const left = (): number =>
+    message.direction === 'INBOUND' ? ARRIVING_MS - (Date.now() - new Date(message.createdAt).getTime()) : 0;
+  const [waiting, setWaiting] = useState(() => left() > 0);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setWaiting(false), left());
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the message's time never changes
+  }, [waiting]);
+  return <Missing message={message} hint={waiting ? 'Loading…' : 'Open it in WhatsApp on your phone'} />;
+}
+
+function Missing({ message, hint }: { message: Props['message']; hint: string }): JSX.Element {
+  const { name, icon: Icon } = KINDS[message.type];
+  return (
+    <div className="attachment">
+      <Icon aria-hidden="true" />
+      <span className="min-w-0">
+        <b className="cut">{message.fileName ?? message.label ?? name}</b>
+        <small className="bubble-soft">{hint}</small>
+      </span>
+    </div>
+  );
+}
+
+function Media({ message, src, getNewUrl }: Props & { src: string }): JSX.Element {
   // Links are re-signed on every fetch. Keep the first one while it works, so that a refetch
   // does not reload images or interrupt playback.
-  const [url, setUrl] = useState(() => resolveMediaUrl(message.mediaUrl));
+  const [url, setUrl] = useState(src);
+  const [renewed, setRenewed] = useState(false);
   const [failed, setFailed] = useState(false);
 
   async function replaceUrl(): Promise<string | null> {
-    const next = await getNewUrl(message.id, url);
+    // One new link is enough: if that fails too, the file itself is the problem.
+    const next = renewed || message.outgoing ? null : await getNewUrl(message.id).catch(() => null);
+    setRenewed(true);
     if (next) setUrl(next);
     else setFailed(true);
     return next;
@@ -41,44 +98,32 @@ export function MessageMedia({ message, getNewUrl }: Props): JSX.Element {
     else tab?.close();
   }
 
-  if (failed) {
-    return (
-      <em className="mb-1 block text-xs opacity-70">
-        This {message.type.toLowerCase()} could not be loaded
-      </em>
-    );
-  }
+  if (failed) return <Missing message={message} hint="This file could not be loaded" />;
 
   const onError = (): void => void replaceUrl();
-  const onClick = (e: React.MouseEvent): void => void openLink(e);
+  const link = { href: url, target: '_blank', rel: 'noreferrer', onClick: openLink } as const;
+  const name = message.label ?? KINDS[message.type].name;
 
   switch (message.type) {
     case 'IMAGE':
       return (
-        <a href={url} target="_blank" rel="noreferrer" onClick={onClick}>
+        <a {...link} className="block" aria-label={message.text ? `Photo: ${message.text}` : 'Photo'}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={url}
-            alt={message.text ?? 'image'}
-            className="mb-1 max-h-72 rounded-lg"
-            onError={onError}
-          />
+          <img src={url} alt="" onError={onError} />
         </a>
       );
     case 'VIDEO':
-      return <video src={url} controls className="mb-1 max-h-72 rounded-lg" onError={onError} />;
+      return <video src={url} controls preload="metadata" onError={onError} />;
     case 'AUDIO':
-      return <audio src={url} controls className="mb-1 w-56" onError={onError} />;
-    default:
+      return <VoicePlayer src={url} label={name} onError={onError} />;
+    case 'DOCUMENT':
       return (
-        <a
-          href={url}
-          target="_blank"
-          rel="noreferrer"
-          className="mb-1 block underline"
-          onClick={onClick}
-        >
-          {message.text ?? 'Open document'}
+        <a {...link} className="attachment !no-underline">
+          <FileText aria-hidden="true" />
+          <span className="min-w-0">
+            <b className="cut">{message.fileName ?? name}</b>
+            <small className="bubble-soft">Open document</small>
+          </span>
         </a>
       );
   }

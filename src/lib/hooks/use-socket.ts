@@ -1,28 +1,59 @@
 'use client';
 
 import { useEffect } from 'react';
-import { io } from 'socket.io-client';
+import { io, type Socket } from 'socket.io-client';
 import { toast } from 'sonner';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { patchLoaded, refetchLatest } from '@/lib/api/cache';
-import { getFreshAccessToken } from '@/lib/api/client';
+import { getFreshAccessToken, refreshRole } from '@/lib/api/client';
+import {
+  dropConversation,
+  loadedConversations,
+  placeConversation,
+  refetchLists,
+  type ConversationPages,
+} from '@/lib/api/conversations';
+import { contactName } from '@/lib/format';
+import { putMessage, reportFailure } from '@/lib/outbox';
 import { useAuthStore } from '@/lib/stores/auth.store';
+import { useConnectionStore } from '@/lib/stores/connection.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
-import type { Conversation, Message, Paginated } from '@/types/api';
+import { cancelUndo } from '@/lib/undo';
+import type { Conversation, Message, Note } from '@/types/api';
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'http://localhost:4000';
 
 const MAX_RETRY_MS = 30_000;
 /** A connection that lasts this long was accepted; the server drops rejected ones at once. */
 const SETTLED_MS = 5_000;
+/** Short breaks are normal. Longer ones are shown, because new messages do not arrive meanwhile. */
+const SAY_LOST_AFTER_MS = 4_000;
+
+/** Tell colleagues at most this often that someone is writing, and forget it a little later. */
+const TYPING_EVERY_MS = 3_000;
+const TYPING_LASTS_MS = 5_000;
 
 type MessagePayload = { conversationId: string; message: Message };
+type TypingPayload = { conversationId: string; userId: string; userName: string };
+
+let live: Socket | null = null;
+let lastTyping = { conversationId: '', at: 0 };
+
+/** Show colleagues who can see this chat that you are writing a reply. The customer is not told. */
+export function signalTyping(conversationId: string): void {
+  const now = Date.now();
+  if (lastTyping.conversationId === conversationId && now - lastTyping.at < TYPING_EVERY_MS) return;
+  if (!live?.connected) return;
+  lastTyping = { conversationId, at: now };
+  live.emit('conversation.typing', { conversationId });
+}
 
 /** Events sent while we were away are never replayed, so ask for the current state instead. */
 function refetchInbox(qc: QueryClient): void {
-  refetchLatest(qc, ['conversations']);
-  refetchLatest(qc, ['conversation']);
-  refetchLatest(qc, ['messages']);
+  refetchLists(qc);
+  for (const key of ['conversation', 'messages', 'notes', 'whatsapp-numbers']) {
+    refetchLatest(qc, [key]);
+  }
 }
 
 /** This user can no longer see the conversation, or never could. */
@@ -31,21 +62,21 @@ function hideConversation(qc: QueryClient, id: string): void {
   const open = inbox.selectedConversationId === id;
   // A list still on its first load may be about to include it.
   const listed = qc
-    .getQueriesData<Paginated<Conversation>>({ queryKey: ['conversations'] })
-    .some(([, list]) => !list || list.data.some((c) => c.id === id));
+    .getQueriesData<ConversationPages>({ queryKey: ['conversations'] })
+    .some(([, list]) => !list || loadedConversations(list).some((c) => c.id === id));
 
+  cancelUndo(id);
   if (open) {
+    const chat = qc.getQueryData<Conversation>(['conversation', id]);
     inbox.setSelected(null);
-    toast.message('That conversation is no longer available to you');
+    toast.message(
+      chat
+        ? `You can no longer see the chat with ${contactName(chat.contact)}`
+        : 'That chat is no longer available to you',
+    );
   }
-  qc.removeQueries({ queryKey: ['conversation', id] });
-  qc.removeQueries({ queryKey: ['messages', id] });
-  if (!listed) return;
-  qc.setQueriesData<Paginated<Conversation>>(
-    { queryKey: ['conversations'] },
-    (list) => list && { ...list, data: list.data.filter((c) => c.id !== id) },
-  );
-  refetchLatest(qc, ['conversations']);
+  dropConversation(qc, id);
+  if (listed) refetchLists(qc);
 }
 
 /** Keeps one live connection open for as long as someone is signed in. */
@@ -59,11 +90,14 @@ export function useSocket(): void {
 
     let stopped = false;
     let attempts = 0;
+    let connecting = false;
     let connectedBefore = false;
     let usedToken: string | null = null;
     let rejectedToken: string | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let settledTimer: ReturnType<typeof setTimeout> | undefined;
+    let lostTimer: ReturnType<typeof setTimeout> | undefined;
+    const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
     // Reconnecting is done here rather than by socket.io, which gives up after a server-side
     // disconnect and would reuse an expired token after a network drop.
@@ -73,8 +107,16 @@ export function useSocket(): void {
       reconnection: false,
       forceNew: true,
     });
+    live = socket;
+
+    function stopTyping(conversationId: string): void {
+      clearTimeout(typingTimers.get(conversationId));
+      typingTimers.delete(conversationId);
+      useInboxStore.getState().setTyping(conversationId, undefined);
+    }
 
     async function connect(): Promise<void> {
+      connecting = true;
       let token: string | null = null;
       try {
         token = await getFreshAccessToken(rejectedToken);
@@ -92,8 +134,10 @@ export function useSocket(): void {
     }
 
     function retry(): void {
+      connecting = false;
       clearTimeout(settledTimer);
       if (stopped) return;
+      lostTimer ??= setTimeout(() => useConnectionStore.setState({ lost: true }), SAY_LOST_AFTER_MS);
       const ceiling = Math.min(MAX_RETRY_MS, 1_000 * 2 ** attempts);
       attempts += 1;
       clearTimeout(retryTimer);
@@ -106,11 +150,31 @@ export function useSocket(): void {
       retry();
     }
 
+    function found(): void {
+      clearTimeout(lostTimer);
+      lostTimer = undefined;
+      useConnectionStore.setState({ lost: false });
+    }
+
+    /** The computer is back on a network: do not wait for the next planned try. */
+    function onOnline(): void {
+      if (connecting || socket.connected) return;
+      attempts = 0;
+      clearTimeout(retryTimer);
+      void connect();
+    }
+    window.addEventListener('online', onOnline);
+
     socket.on('disconnect', onDown);
     socket.on('connect_error', onDown);
 
     socket.on('connect', () => {
-      if (connectedBefore) refetchInbox(qc);
+      connecting = false;
+      found();
+      if (connectedBefore) {
+        refetchInbox(qc);
+        void refreshRole();
+      }
       connectedBefore = true;
       clearTimeout(settledTimer);
       settledTimer = setTimeout(() => {
@@ -121,26 +185,44 @@ export function useSocket(): void {
     });
 
     socket.on('message.created', ({ conversationId, message }: MessagePayload) => {
-      patchLoaded<Message[]>(qc, ['messages', conversationId], (prev) => [
-        ...prev.filter((m) => m.id !== message.id),
-        message,
+      putMessage(qc, message);
+      const writer = useInboxStore.getState().typing[conversationId];
+      if (writer && writer.userId === message.sentByUserId) stopTyping(conversationId);
+      refetchLists(qc);
+    });
+
+    socket.on('message.updated', ({ message }: MessagePayload) => {
+      if (message.sentByUserId === userId) reportFailure(message);
+      putMessage(qc, message);
+    });
+
+    socket.on('note.created', ({ conversationId, note }: { conversationId: string; note: Note }) => {
+      patchLoaded<Note[]>(qc, ['notes', conversationId], (prev) => [
+        ...prev.filter((n) => n.id !== note.id),
+        note,
       ]);
-      refetchLatest(qc, ['conversations']);
+      refetchLatest(qc, ['conversation-counts']);
     });
 
-    socket.on('message.updated', ({ conversationId, message }: MessagePayload) => {
-      patchLoaded<Message[]>(qc, ['messages', conversationId], (prev) =>
-        prev.map((m) => (m.id === message.id ? message : m)),
-      );
+    socket.on('conversation.typing', ({ conversationId, userId: who, userName }: TypingPayload) => {
+      if (who === userId) return; // this person, in another tab
+      stopTyping(conversationId);
+      useInboxStore.getState().setTyping(conversationId, { userId: who, userName });
+      typingTimers.set(conversationId, setTimeout(() => stopTyping(conversationId), TYPING_LASTS_MS));
     });
 
-    socket.on('conversation.created', () => {
-      refetchLatest(qc, ['conversations']);
-    });
+    socket.on('conversation.created', () => refetchLists(qc));
 
     socket.on('conversation.updated', (conv: Conversation) => {
+      placeConversation(qc, conv);
       patchLoaded<Conversation>(qc, ['conversation', conv.id], () => conv);
-      refetchLatest(qc, ['conversations']);
+      refetchLists(qc);
+    });
+
+    socket.on('number.updated', () => {
+      // It may have been added, removed, or given to or taken from this person, with its chats.
+      for (const key of ['whatsapp-numbers', 'conversation', 'mentionable']) refetchLatest(qc, [key]);
+      refetchLists(qc);
     });
 
     socket.on('conversation.hidden', ({ conversationId }: { conversationId: string }) => {
@@ -153,6 +235,10 @@ export function useSocket(): void {
       stopped = true;
       clearTimeout(retryTimer);
       clearTimeout(settledTimer);
+      found();
+      window.removeEventListener('online', onOnline);
+      typingTimers.forEach(clearTimeout);
+      if (live === socket) live = null;
       socket.off();
       socket.disconnect();
     };

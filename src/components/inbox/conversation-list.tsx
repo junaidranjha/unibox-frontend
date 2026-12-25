@@ -1,131 +1,336 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { formatDistanceToNowStrict } from 'date-fns';
-import { Phone } from 'lucide-react';
-import { conversationsApi, numbersApi } from '@/lib/api/endpoints';
-import { useInboxStore } from '@/lib/stores/inbox.store';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { Search, X } from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import { SidebarToggle } from '@/components/dashboard/sidebar-toggle';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Button } from '@/components/ui/button';
-import { cn, formatPhone, initials, numberLabel } from '@/lib/utils';
+import { loadedConversations } from '@/lib/api/conversations';
+import { conversationsApi } from '@/lib/api/endpoints';
+import { loadProblem } from '@/lib/api/errors';
+import { plural } from '@/lib/format';
+import { useCounts, useNumbers } from '@/lib/hooks/use-inbox-data';
+import { useNow } from '@/lib/hooks/use-now';
+import { useAuthStore } from '@/lib/stores/auth.store';
+import { useInboxStore } from '@/lib/stores/inbox.store';
+import type { ConversationScope } from '@/types/api';
+import { ConversationMenu, isManager } from './conversation-menu';
+import { ConversationRow } from './conversation-row';
 
-const SCOPES = ['all', 'mine', 'unassigned'] as const;
+const PAGE = 50;
+const SCOPES: { scope: ConversationScope; label: string }[] = [
+  { scope: 'all', label: 'All' },
+  { scope: 'needs-reply', label: 'Needs reply' },
+  { scope: 'mine', label: 'Mine' },
+  { scope: 'unassigned', label: 'Unassigned' },
+];
+const NOTHING: Record<ConversationScope, [string, string]> = {
+  all: ['No chats yet', 'New WhatsApp messages to your numbers appear here.'],
+  'needs-reply': ['Nobody is waiting', 'Chats that need an answer appear here, longest wait first.'],
+  mine: ['No chats assigned to you', 'Chats you take or are given appear here.'],
+  unassigned: ['Every chat has someone', 'Chats that nobody has taken yet appear here.'],
+};
+
+function useDebounced(value: string, ms: number): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), value ? ms : 0);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
 
 export function ConversationList(): JSX.Element {
-  const { selectedConversationId, setSelected, numberFilter, setNumberFilter, scope, setScope } =
-    useInboxStore();
+  const {
+    selectedConversationId: openId,
+    setSelected,
+    numberFilter,
+    setNumberFilter,
+    scope,
+    setScope,
+    search,
+    setSearch,
+  } = useInboxStore();
+  const viewer = useAuthStore((s) => s.user);
+  const viewerId = viewer?.id;
+  const numbers = useNumbers();
+  const counts = useCounts();
+  const now = useNow();
+  const q = useDebounced(search.trim(), 250);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
 
-  const numbersQuery = useQuery({ queryKey: ['whatsapp-numbers'], queryFn: numbersApi.list });
-
-  const conversationsQuery = useQuery({
-    queryKey: ['conversations', { numberFilter, scope }],
-    queryFn: () =>
+  const list = useInfiniteQuery({
+    queryKey: ['conversations', { numberFilter, scope, q }] as const,
+    queryFn: ({ pageParam }) =>
       conversationsApi.list({
+        q: q || undefined,
         whatsappNumberId: numberFilter ?? undefined,
         scope,
-        limit: 50,
+        page: pageParam,
+        limit: PAGE,
       }),
+    initialPageParam: 1,
+    getNextPageParam: ({ meta }) => (meta.page < meta.totalPages ? meta.page + 1 : undefined),
+    // While typing, keep the last results instead of flashing an empty list.
+    placeholderData: (previous, query) => (query?.queryKey[1].q !== q ? previous : undefined),
   });
+  const chats = loadedConversations(list.data);
+  const { fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = list;
+
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // After a failure the person decides when to try again.
+    if (!end.current || !hasNextPage || isFetchingNextPage || isFetchNextPageError) return;
+    const watcher = new IntersectionObserver(
+      ([entry]) => entry?.isIntersecting && void fetchNextPage(),
+      { rootMargin: '600px' },
+    );
+    watcher.observe(end.current);
+    return () => watcher.disconnect();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError]);
+
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      input.current?.focus();
+      input.current?.select();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const number = numbers.data?.find((n) => n.id === numberFilter);
+  // The number was deleted, or this person may no longer use it.
+  const filterGone = !!numberFilter && numbers.isSuccess && !number;
+  useEffect(() => {
+    if (filterGone) setNumberFilter(null);
+  }, [filterGone, setNumberFilter]);
+
+  const unread = number ? counts?.unreadByNumber[number.id] ?? 0 : counts?.unread ?? 0;
+  const total = list.data?.pages[0]?.meta.total;
+  const tabStop = [focusedId, openId].find((id) => chats.some((c) => c.id === id)) ?? chats[0]?.id;
+  const menuChat = menu && chats.find((c) => c.id === menu.id);
+  const rowId = (target: EventTarget): string | undefined =>
+    (target as HTMLElement).closest<HTMLElement>('[data-conversation]')?.dataset.conversation;
+
+  function open(id: string): void {
+    setSelected(id);
+    setFocusedId(id);
+    // The open chat puts the cursor in its reply box when it appears; do the same when it is
+    // already open.
+    if (id === openId) document.getElementById('message-text')?.focus();
+  }
+
+  /** Arrow keys move between rows without opening them: opening clears "unread" for the team. */
+  function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-conversation]')];
+    const at = rows.indexOf(e.target as HTMLElement);
+    if (at < 0) return;
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    rows[next]?.focus();
+  }
+
+  function onContextMenu(e: React.MouseEvent): void {
+    const id = rowId(e.target);
+    if (!id) return;
+    e.preventDefault();
+    const row = (e.target as HTMLElement).closest('[data-conversation]')!.getBoundingClientRect();
+    // From the keyboard there is no pointer position.
+    setMenu({ id, x: e.clientX || row.left + 40, y: e.clientY || row.top + 40 });
+  }
+
+  const narrowed = !!number || scope !== 'all';
+  const noNumbers = numbers.data?.length === 0;
+  const [nothing, hint] = q
+    ? narrowed
+      ? [
+          'No chats found here',
+          `Searched only ${[number?.displayName, scope !== 'all' && `“${SCOPES.find((s) => s.scope === scope)!.label}”`]
+            .filter(Boolean)
+            .join(', ')}.`,
+        ]
+      : ['No chats found', 'Try another name, number or word.']
+    : noNumbers
+      ? isManager(viewer)
+        ? ['No numbers yet', 'Connect a WhatsApp number and its chats appear here.']
+        : ['No numbers yet', 'Ask an admin to give you a number. Its chats then appear here.']
+    : number && scope === 'all'
+      ? ['No chats yet', `New messages to ${number.displayName} appear here.`]
+      : NOTHING[scope];
 
   return (
-    <aside className="flex w-80 flex-col border-r bg-card/20">
-      <div className="space-y-3 border-b p-3">
-        <div className="flex gap-1">
-          {SCOPES.map((s) => (
-            <Button
-              key={s}
-              size="sm"
-              variant={scope === s ? 'default' : 'outline'}
-              className="h-7 flex-1 capitalize"
-              onClick={() => setScope(s)}
+    <section className="chat-list" aria-label="Chats">
+      <div className="toolbar">
+        <SidebarToggle />
+        <h1 className="min-w-0 flex-1 pl-1 text-[15px] font-bold leading-tight">
+          <span className="cut" title={number?.displayName}>
+            {number?.displayName ?? 'All chats'}
+          </span>
+          <small className="soft digits block text-[11px] font-normal">
+            {unread > 0 ? `${unread} unread` : total === undefined ? '\u00a0' : plural(total, 'chat')}
+          </small>
+        </h1>
+        {number && (
+          <button
+            type="button"
+            className="h-7 rounded-full px-2.5 text-xs font-medium text-primary hover:bg-[var(--fill)]"
+            onClick={() => setNumberFilter(null)}
+          >
+            Show all
+          </button>
+        )}
+      </div>
+
+      <div className="grid gap-[9px] px-3 pb-2.5">
+        <label className="search">
+          <Search aria-hidden="true" />
+          <input
+            ref={input}
+            type="search"
+            value={search}
+            maxLength={100}
+            placeholder="Search"
+            aria-label="Search chats and messages"
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setSearch('');
+              if (e.key !== 'ArrowDown') return;
+              e.preventDefault();
+              document.querySelector<HTMLElement>('[data-conversation][tabindex="0"]')?.focus();
+            }}
+          />
+          {search ? (
+            <button
+              type="button"
+              className="-mr-1.5 grid h-6 w-6 place-items-center rounded-full hover:text-[var(--ink)]"
+              aria-label="Clear search"
+              onClick={() => {
+                setSearch('');
+                input.current?.focus();
+              }}
             >
-              {s}
-            </Button>
+              <X />
+            </button>
+          ) : (
+            <kbd className="phone-hidden font-sans text-[11px]">
+              {/Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
+            </kbd>
+          )}
+        </label>
+        <div className="segments" role="group" aria-label="Filter chats">
+          {SCOPES.map((s) => (
+            <button
+              key={s.scope}
+              type="button"
+              className="!px-1"
+              aria-pressed={scope === s.scope}
+              onClick={() => setScope(s.scope)}
+            >
+              {s.label}
+            </button>
           ))}
         </div>
-        <select
-          className="h-8 w-full rounded-md border bg-background px-2 text-sm"
-          value={numberFilter ?? ''}
-          onChange={(e) => setNumberFilter(e.target.value || null)}
-        >
-          <option value="">All numbers</option>
-          {numbersQuery.data?.map((n) => (
-            <option key={n.id} value={n.id}>
-              {numberLabel(n)}
-            </option>
-          ))}
-        </select>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
-        {conversationsQuery.isLoading && (
-          <div className="space-y-2 p-3">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <Skeleton key={i} className="h-16 w-full" />
-            ))}
+      <div
+        className="chat-rows thin-scroll"
+        onClick={(e) => {
+          const id = rowId(e.target);
+          if (id) open(id);
+        }}
+        onKeyDown={onKeyDown}
+        onFocus={(e) => {
+          const id = rowId(e.target);
+          if (id) setFocusedId(id);
+        }}
+        onContextMenu={onContextMenu}
+      >
+        {list.isPending && <LoadingRows />}
+        {list.isError && !list.data && (
+          <div className="nothing" role="alert">
+            <b>Chats did not load</b>
+            {loadProblem(list.error)}
+            <button type="button" className="pill" onClick={() => void list.refetch()}>
+              Try again
+            </button>
           </div>
         )}
-
-        {conversationsQuery.data?.data.length === 0 && (
-          <div className="p-6 text-center text-sm text-muted-foreground">No conversations yet.</div>
+        {list.isSuccess && chats.length === 0 && (
+          <div className="nothing" role="status">
+            <b>{nothing}</b>
+            {hint}
+            {q && narrowed && (
+              <button
+                type="button"
+                className="pill"
+                onClick={() => {
+                  setNumberFilter(null);
+                  setScope('all');
+                }}
+              >
+                Search all chats
+              </button>
+            )}
+            {!q && noNumbers && isManager(viewer) && (
+              <Link href="/numbers" className="pill">
+                Connect your first number
+              </Link>
+            )}
+          </div>
         )}
-
-        {conversationsQuery.data?.data.map((c) => {
-          const name = c.contact.name ?? c.contact.profileName ?? formatPhone(c.contact.waId);
-          const number = numbersQuery.data?.find((n) => n.id === c.whatsappNumberId);
-          const selected = selectedConversationId === c.id;
-          return (
-            <button
-              key={c.id}
-              onClick={() => setSelected(c.id)}
-              className={cn(
-                'flex w-full items-start gap-3 border-b px-3 py-3 text-left transition-colors hover:bg-accent/60',
-                selected && 'bg-accent',
-              )}
-            >
-              <Avatar>
-                <AvatarFallback>{initials(name)}</AvatarFallback>
-              </Avatar>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="truncate text-sm font-medium">{name}</div>
-                  {c.lastMessageAt && (
-                    <div className="shrink-0 text-xs text-muted-foreground">
-                      {formatDistanceToNowStrict(new Date(c.lastMessageAt), { addSuffix: false })}
-                    </div>
-                  )}
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="truncate text-xs text-muted-foreground">
-                    {c.lastMessagePreview ?? 'No messages yet'}
-                  </div>
-                  {c.unreadCount > 0 && (
-                    <Badge className="h-5 min-w-[1.25rem] justify-center px-1.5">
-                      {c.unreadCount}
-                    </Badge>
-                  )}
-                </div>
-                {number && (
-                  <div
-                    className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground"
-                    title={`Your number: ${numberLabel(number)}`}
-                  >
-                    <Phone className="h-3 w-3 shrink-0" />
-                    <span className="truncate">{numberLabel(number)}</span>
-                  </div>
-                )}
-                {c.assignment && (
-                  <Badge variant="muted" className="mt-1">
-                    {c.assignment.userName}
-                  </Badge>
-                )}
-              </div>
-            </button>
-          );
-        })}
+        {chats.map((c) => (
+          <ConversationRow
+            key={c.id}
+            conversation={c}
+            number={numbers.data?.find((n) => n.id === c.whatsappNumberId)}
+            viewerId={viewerId}
+            open={c.id === openId}
+            tabStop={c.id === tabStop}
+            menuOpen={c.id === menu?.id}
+            mentioned={counts?.mentions.includes(c.id) ?? false}
+            search={q}
+            now={now}
+          />
+        ))}
+        {hasNextPage && (
+          <div ref={end} className="p-3 text-center">
+            {isFetchNextPageError ? (
+              <button type="button" className="pill" onClick={() => void fetchNextPage()}>
+                Load more chats
+              </button>
+            ) : (
+              <span className="soft">Loading more…</span>
+            )}
+          </div>
+        )}
       </div>
-    </aside>
+
+      {menu && menuChat && (
+        <ConversationMenu conversation={menuChat} at={menu} onClose={() => setMenu(null)} />
+      )}
+    </section>
+  );
+}
+
+function LoadingRows(): JSX.Element {
+  return (
+    <div role="status" aria-label="Loading chats">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="grid h-[77px] grid-cols-[40px_1fr] gap-2.5 px-2.5 py-[9px]">
+          <Skeleton className="h-10 w-10 rounded-full" />
+          <div className="space-y-2 pt-1">
+            <Skeleton className="h-3 w-1/2" />
+            <Skeleton className="h-3 w-11/12" />
+            <Skeleton className="h-3 w-1/3" />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -2,13 +2,14 @@
 
 import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '@/lib/stores/auth.store';
-import type { AuthResponse, AuthTokens } from '@/types/api';
+import type { AuthResponse, AuthTokens, Member } from '@/types/api';
 import { isSameSession, tokenExpiresWithin, tokenStore } from './tokens';
 import { apiErrorStatus } from './errors';
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
-export const api: AxiosInstance = axios.create({ baseURL: API_URL });
+/** Without a limit, a connection that died silently would keep people waiting for ever. */
+export const api: AxiosInstance = axios.create({ baseURL: API_URL, timeout: 30_000 });
 
 interface RetriableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
@@ -24,7 +25,22 @@ api.interceptors.request.use((config) => {
 
 /** Clearing the store also clears cached data (see Providers) and sends the user to /login. */
 function endSession(): void {
-  useAuthStore.getState().clear();
+  useAuthStore.getState().clear('expired');
+}
+
+let checkedAt = 0;
+
+/** Pick up a role that an admin changed while this person was signed in. */
+export async function refreshRole(): Promise<void> {
+  if (Date.now() - checkedAt < 10_000) return;
+  checkedAt = Date.now();
+  try {
+    const { data: me } = await api.get<Member>('/me');
+    const { user, setUser } = useAuthStore.getState();
+    if (user?.id === me.userId && user.role !== me.role) setUser({ ...user, role: me.role });
+  } catch {
+    /* checked again later */
+  }
 }
 
 /** The stored access token, unless the tab now belongs to a different login than `stale`. */
@@ -116,6 +132,8 @@ api.interceptors.response.use(
         return api(original);
       }
     }
+    // Perhaps this person was an admin until a moment ago.
+    if (status === 403 && !original?.url?.includes('/auth/')) void refreshRole();
     return Promise.reject(error);
   },
 );

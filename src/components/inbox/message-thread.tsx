@@ -1,194 +1,474 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { format } from 'date-fns';
-import { Check, CheckCheck, Clock, Phone, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
-import { conversationsApi, numbersApi } from '@/lib/api/endpoints';
-import { apiErrorStatus } from '@/lib/api/errors';
-import { resolveMediaUrl } from '@/lib/api/media';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, ChevronDown, ChevronLeft, PanelRight, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { ConnectUnofficialDialog } from '@/components/numbers/connect-unofficial-dialog';
+import { IconButton } from '@/components/ui/icon-button';
+import { colorOf, NumberTag } from '@/components/ui/number-mark';
+import { PersonAvatar } from '@/components/ui/person-avatar';
 import { Skeleton } from '@/components/ui/skeleton';
-import { cn, formatPhone, initials, numberLabel } from '@/lib/utils';
-import type { Message, MessageStatus } from '@/types/api';
+import { patchConversation, refetchLists } from '@/lib/api/conversations';
+import { conversationsApi } from '@/lib/api/endpoints';
+import { apiErrorStatus, loadProblem } from '@/lib/api/errors';
+import { resolveMediaUrl } from '@/lib/api/media';
+import { fetchLatest, fetchMessage, loadOlder, messagesKey } from '@/lib/api/messages';
+import { contactName, dayTitle, firstName, isUnnamed } from '@/lib/format';
+import { useConversationActions } from '@/lib/hooks/use-conversation-actions';
+import { useFileDrop } from '@/lib/hooks/use-file-drop';
+import { canSend, useCounts, useNumbers } from '@/lib/hooks/use-inbox-data';
+import { useNow } from '@/lib/hooks/use-now';
+import { useAuthStore } from '@/lib/stores/auth.store';
+import { useInboxStore } from '@/lib/stores/inbox.store';
+import { useUiStore } from '@/lib/stores/ui.store';
+import { buildTimeline } from '@/lib/timeline';
+import { attachFile } from '@/lib/upload';
+import { formatPhone } from '@/lib/utils';
+import type { Conversation } from '@/types/api';
 import { AssignmentControl } from './assignment-control';
 import { Composer } from './composer';
-import { hasMedia, MessageMedia } from './message-media';
+import { DetailsPanel } from './details-panel';
+import { CallEvent, MessageBubble, TeamNote } from './message-bubble';
+
+/** This close to the end counts as reading the newest messages. */
+const NEAR_END = 80;
+const LOAD_OLDER_AT = 400;
+const TOOLBAR = 52;
 
 export function MessageThread({ conversationId }: { conversationId: string }): JSX.Element {
-  const qc = useQueryClient();
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const mediaRefetch = useRef<Promise<unknown> | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
+  const detailsOpen = useUiStore((s) => s.details);
+  const numbers = useNumbers();
 
   const conv = useQuery({
     queryKey: ['conversation', conversationId],
     queryFn: () => conversationsApi.get(conversationId),
   });
-
-  const messages = useQuery({
-    queryKey: ['messages', conversationId],
-    queryFn: () => conversationsApi.listMessages(conversationId, { limit: 50 }),
+  const related = useQuery({
+    queryKey: ['related', conversationId],
+    queryFn: () => conversationsApi.related(conversationId),
+    staleTime: 60_000,
+  });
+  useMarkRead(conv.data);
+  const drop = useFileDrop((files) => {
+    if (conv.data?.status === 'RESOLVED') toast.message('Reopen this chat to send a file.');
+    else attachFile(conversationId, files);
   });
 
-  // Loaded and kept up to date by ConversationList; staleTime avoids a second request from here.
-  const numbers = useQuery({
-    queryKey: ['whatsapp-numbers'],
-    queryFn: numbersApi.list,
-    staleTime: Infinity,
-  });
-
-  const markRead = useMutation({
-    mutationFn: () => conversationsApi.markRead(conversationId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['conversations'] }),
-  });
-
-  const resolve = useMutation({
-    mutationFn: () =>
-      conversationsApi.updateStatus(
-        conversationId,
-        conv.data?.status === 'RESOLVED' ? 'OPEN' : 'RESOLVED',
-      ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['conversation', conversationId] });
-      qc.invalidateQueries({ queryKey: ['conversations'] });
-    },
-  });
-
-  useEffect(() => {
-    if (conv.data && conv.data.unreadCount > 0) markRead.mutate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conv.data?.id]);
-
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messages.data?.length]);
-
-  /** Signed media links expire. Refetch for new ones, at most once while this thread is open. */
-  async function getNewMediaUrl(messageId: string, failedUrl: string): Promise<string | null> {
-    const latest = (): string | null => {
-      const url = qc
-        .getQueryData<Message[]>(['messages', conversationId])
-        ?.find((m) => m.id === messageId)?.mediaUrl;
-      const resolved = url ? resolveMediaUrl(url) : null;
-      return resolved === failedUrl ? null : resolved;
-    };
-    const known = latest();
-    if (known) return known;
-    mediaRefetch.current ??= messages.refetch();
-    await mediaRefetch.current;
-    return latest();
-  }
-
-  if (conv.isLoading) {
-    return <Skeleton className="m-6 h-10 w-40" />;
-  }
   // A failed refetch keeps the old data, which must not stay on screen once access is lost.
   const lostAccess = [403, 404].includes(apiErrorStatus(conv.error) ?? 0);
+  if (conv.isPending) return <LoadingChat />;
   if (!conv.data || lostAccess) {
-    return <div className="p-6 text-sm text-muted-foreground">Conversation not found.</div>;
+    return (
+      <section className="chat items-center justify-center">
+        <div className="nothing" role="alert">
+          <b>{lostAccess ? 'This chat is not available to you' : 'This chat did not load'}</b>
+          {lostAccess ? 'Choose another chat from the list.' : loadProblem(conv.error)}
+          {!lostAccess && (
+            <button type="button" className="pill" onClick={() => void conv.refetch()}>
+              Try again
+            </button>
+          )}
+        </div>
+      </section>
+    );
   }
 
-  const name =
-    conv.data.contact.name ?? conv.data.contact.profileName ?? formatPhone(conv.data.contact.waId);
   const number = numbers.data?.find((n) => n.id === conv.data.whatsappNumberId);
-
   return (
-    <section className="flex min-w-0 flex-1 flex-col">
-      <header className="flex items-center justify-between border-b px-6 py-3">
-        <div className="flex items-center gap-3">
-          <Avatar>
-            <AvatarFallback>{initials(name)}</AvatarFallback>
-          </Avatar>
-          <div>
-            <div className="text-sm font-semibold">{name}</div>
-            <div className="text-xs text-muted-foreground">{formatPhone(conv.data.contact.waId)}</div>
-            {number && (
-              <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                <Phone className="h-3 w-3 shrink-0" />
-                Your number: {numberLabel(number)}
-              </div>
-            )}
-          </div>
-          {conv.data.assignment && (
-            <Badge variant="muted" className="ml-2">
-              Assigned to {conv.data.assignment.userName}
-            </Badge>
-          )}
-          {conv.data.status === 'RESOLVED' && <Badge variant="success">Resolved</Badge>}
-        </div>
-        <div className="flex items-center gap-2">
-          <AssignmentControl conversation={conv.data} />
-          <Button size="sm" variant="outline" onClick={() => resolve.mutate()}>
-            {conv.data.status === 'RESOLVED' ? 'Reopen' : 'Resolve'}
-          </Button>
-        </div>
-      </header>
-
-      <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto bg-muted/20 p-6">
-        {messages.isLoading &&
-          Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-1/2" />)}
-        {messages.data?.map((m) => (
-          <MessageBubble key={m.id} message={m} getNewMediaUrl={getNewMediaUrl} />
-        ))}
-      </div>
-
-      <Composer
-        conversationId={conversationId}
-        disabled={conv.data.status === 'RESOLVED'}
-      />
-    </section>
+    <>
+      <section
+        className="chat"
+        data-color={colorOf(number)}
+        aria-label={`Chat with ${contactName(conv.data.contact)}`}
+        {...drop.handlers}
+      >
+        <Toolbar conversation={conv.data} related={related.data ?? []} />
+        <Messages conversation={conv.data} onReconnect={() => setReconnecting(true)} />
+        {drop.dropping && <div className="drop-zone">Drop a file to add it to your reply</div>}
+      </section>
+      {detailsOpen && <DetailsPanel conversation={conv.data} related={related.data ?? []} />}
+      {reconnecting && number && (
+        <ConnectUnofficialDialog open number={number} onOpenChange={setReconnecting} />
+      )}
+    </>
   );
 }
 
-function MessageBubble({
-  message,
-  getNewMediaUrl,
+/** Clear "unread" for the team while this person is really looking at the chat. */
+function useMarkRead(conversation: Conversation | undefined): void {
+  const qc = useQueryClient();
+  const mentioned = useCounts()?.mentions.includes(conversation?.id ?? '') ?? false;
+  const [looking, setLooking] = useState(true);
+  const id = conversation?.id;
+  const unread = conversation?.unreadCount ?? 0;
+
+  useEffect(() => {
+    const check = (): void => setLooking(document.visibilityState === 'visible' && document.hasFocus());
+    check();
+    const events: [EventTarget, string][] = [
+      [window, 'focus'],
+      [window, 'blur'],
+      [document, 'visibilitychange'],
+    ];
+    events.forEach(([target, name]) => target.addEventListener(name, check));
+    return () => events.forEach(([target, name]) => target.removeEventListener(name, check));
+  }, []);
+
+  useEffect(() => {
+    if (!id || !looking || (unread === 0 && !mentioned)) return;
+    conversationsApi
+      .markRead(id)
+      .then(() => patchConversation(qc, id, { unreadCount: 0 }))
+      .catch(() => undefined) // tried again when something new arrives
+      .finally(() => refetchLists(qc));
+  }, [id, looking, unread, mentioned, qc]);
+}
+
+function Toolbar({
+  conversation,
+  related,
 }: {
-  message: Message;
-  getNewMediaUrl: (messageId: string, failedUrl: string) => Promise<string | null>;
+  conversation: Conversation;
+  related: Conversation[];
 }): JSX.Element {
-  const outbound = message.direction === 'OUTBOUND';
+  const { contact, status } = conversation;
+  const numbers = useNumbers();
+  const setSelected = useInboxStore((s) => s.setSelected);
+  const { details, toggle } = useUiStore();
+  const { setStatus } = useConversationActions();
+  const name = contactName(contact);
+  const resolved = status === 'RESOLVED';
+  const other = related[0];
+  const otherNumber = other && numbers.data?.find((n) => n.id === other.whatsappNumberId);
+
   return (
-    <div className={cn('flex', outbound ? 'justify-end' : 'justify-start')}>
-      <div
-        className={cn(
-          'max-w-[70%] rounded-2xl px-4 py-2 text-sm shadow-sm',
-          outbound ? 'bg-primary text-primary-foreground' : 'bg-card',
-        )}
-      >
-        {hasMedia(message) && <MessageMedia message={message} getNewUrl={getNewMediaUrl} />}
-        {message.text ? (
-          message.text
-        ) : hasMedia(message) ? null : (
-          <em className="text-xs opacity-70">{message.label ?? 'Unsupported message'}</em>
-        )}
-        <div
-          className={cn(
-            'mt-1 flex items-center gap-1 text-[10px]',
-            outbound ? 'text-primary-foreground/80' : 'text-muted-foreground',
+    <header className="toolbar chat-toolbar">
+      <IconButton label="Back to chats" className="phone-only" onClick={() => setSelected(null)}>
+        <ChevronLeft className="h-5 w-5" />
+      </IconButton>
+      <PersonAvatar name={name} size="s" />
+      <div className="min-w-0 flex-1 leading-tight">
+        <h2 className="cut text-sm font-bold" title={name}>
+          <bdi>{name}</bdi>
+        </h2>
+        <div className="flex whitespace-nowrap text-[11px]">
+          <span className="soft digits">
+            {isUnnamed(contact) ? 'No name yet' : formatPhone(contact.waId)}
+          </span>
+          {otherNumber && (
+            <button
+              type="button"
+              className="also-on phone-hidden"
+              title={`Open ${firstName(name)}’s chat on ${otherNumber.displayName}`}
+              onClick={() => setSelected(other.id)}
+            >
+              <span className="soft">Also on</span>
+              <NumberTag number={otherNumber} />
+            </button>
           )}
-        >
-          <span>{format(new Date(message.createdAt), 'HH:mm')}</span>
-          {outbound && <StatusIcon status={message.status} />}
         </div>
       </div>
+      <AssignmentControl conversation={conversation} />
+      <button
+        type="button"
+        className="pill"
+        aria-label={resolved ? 'Reopen' : 'Resolve'}
+        onClick={() => setStatus(conversation, resolved ? 'OPEN' : 'RESOLVED')}
+      >
+        {resolved ? <RotateCcw /> : <Check />}
+        <span className="phone-hidden">{resolved ? 'Reopen' : 'Resolve'}</span>
+      </button>
+      <IconButton
+        label="Customer details"
+        data-toggles="details"
+        aria-pressed={details}
+        onClick={() => toggle('details')}
+      >
+        <PanelRight className="h-4 w-4" />
+      </IconButton>
+    </header>
+  );
+}
+
+function Messages({
+  conversation,
+  onReconnect,
+}: {
+  conversation: Conversation;
+  onReconnect: () => void;
+}): JSX.Element {
+  const { id: conversationId } = conversation;
+  const qc = useQueryClient();
+  const now = useNow();
+  const viewer = useAuthStore((s) => s.user);
+  const number = useNumbers().data?.find((n) => n.id === conversation.whatsappNumberId);
+  const allOutgoing = useInboxStore((s) => s.outbox);
+  const typing = useInboxStore((s) => s.typing[conversationId]);
+
+  const messages = useQuery({
+    queryKey: messagesKey(conversationId),
+    queryFn: () => fetchLatest(qc, conversationId),
+  });
+  const notes = useQuery({
+    queryKey: ['notes', conversationId],
+    queryFn: () => conversationsApi.notes(conversationId),
+  });
+  const mentionable = useQuery({
+    queryKey: ['mentionable', conversationId],
+    queryFn: () => conversationsApi.mentionable(conversationId),
+    enabled: !!notes.data?.length,
+  });
+  const people = useMemo(
+    () => [
+      ...(mentionable.data ?? []),
+      ...(viewer ? [{ userId: viewer.id, name: viewer.name }] : []),
+    ],
+    [mentionable.data, viewer],
+  );
+
+  const items = useMemo(
+    () =>
+      buildTimeline({
+        messages: messages.data?.items ?? [],
+        hasOlder: messages.data?.hasOlder ?? false,
+        notes: notes.data ?? [],
+        outbox: allOutgoing.filter((m) => m.conversationId === conversationId),
+        userId: viewer?.id,
+      }),
+    [messages.data, notes.data, allOutgoing, conversationId, viewer?.id],
+  );
+
+  // ---------- scrolling ----------
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  const lastTop = useRef(0);
+  /** The first message on screen, and how far it is from the top. */
+  const reading = useRef<{ row: HTMLElement; gap: number } | null>(null);
+  const lastSeen = useRef('');
+  const [announced, setAnnounced] = useState('');
+  const [hasNew, setHasNew] = useState(false);
+  const [older, setOlder] = useState<'idle' | 'loading' | 'failed'>('idle');
+
+  /** After anything changed size: stay at the end, or keep what the person is reading in place. */
+  const settle = useCallback((): void => {
+    const el = scroller.current;
+    if (!el) return;
+    if (atEnd.current) el.scrollTop = el.scrollHeight;
+    else if (reading.current?.row.isConnected) {
+      el.scrollTop = reading.current.row.offsetTop - reading.current.gap;
+    }
+    lastTop.current = el.scrollTop;
+  }, []);
+
+  const toEnd = useCallback((): void => {
+    atEnd.current = true;
+    settle();
+    setHasNew(false);
+  }, [settle]);
+
+  const lastItem = items[items.length - 1];
+  const customer = firstName(contactName(conversation.contact));
+  const loaded = !!messages.data;
+  useLayoutEffect(() => {
+    settle();
+    if (!loaded) return;
+    const before = lastSeen.current;
+    lastSeen.current = lastItem?.key ?? '';
+    if (!before || !lastItem || lastItem.key === before) return;
+    if (!atEnd.current) setHasNew(true);
+    if (lastItem.kind === 'message' && lastItem.message.direction === 'INBOUND') {
+      setAnnounced(`${customer}: ${lastItem.message.text ?? lastItem.message.label ?? 'New message'}`);
+    }
+  }, [items, lastItem, loaded, customer, settle]);
+
+  // Pictures load after their message, and the reply box grows while writing.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !content.current) return;
+    const watcher = new ResizeObserver(settle);
+    watcher.observe(content.current);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, [settle]);
+
+  const loadMore = useCallback(async (): Promise<void> => {
+    setOlder('loading');
+    try {
+      await loadOlder(qc, conversationId);
+      setOlder('idle');
+    } catch {
+      setOlder('failed');
+    }
+  }, [qc, conversationId]);
+
+  function onScroll(): void {
+    const el = scroller.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
+    // A picture that just loaded also moves the end away. Only scrolling up is a decision to leave.
+    atEnd.current = near || (atEnd.current && el.scrollTop >= lastTop.current);
+    lastTop.current = el.scrollTop;
+    if (atEnd.current) setHasNew(false);
+    else reading.current = firstOnScreen(el, content.current);
+    if (el.scrollTop < LOAD_OLDER_AT && messages.data?.hasOlder && older === 'idle') void loadMore();
+  }
+
+  const getNewMediaUrl = useCallback(
+    async (messageId: string): Promise<string | null> => {
+      const url = (await fetchMessage(qc, conversationId, messageId))?.mediaUrl;
+      return url ? resolveMediaUrl(url) : null;
+    },
+    [qc, conversationId],
+  );
+
+  const blocked = canSend(number)
+    ? null
+    : number?.isActive
+      ? `Reconnect ${number.displayName} first.`
+      : `${number?.displayName} is turned off.`;
+
+  return (
+    <>
+      <div className="relative flex min-h-0 flex-1">
+        <div
+          ref={scroller}
+          className="messages thin-scroll"
+          tabIndex={0}
+          role="log"
+          // New messages are read out below. Here, everything that loads would be.
+          aria-live="off"
+          aria-label="Messages"
+          aria-busy={messages.isPending}
+          onScroll={onScroll}
+        >
+          <div ref={content} className="messages-inner">
+            {messages.isPending && <LoadingMessages />}
+            {messages.isError && !messages.data && (
+              <div className="nothing" role="alert">
+                <b>Messages did not load</b>
+                {loadProblem(messages.error)}
+                <button type="button" className="pill" onClick={() => void messages.refetch()}>
+                  Try again
+                </button>
+              </div>
+            )}
+            {messages.data?.hasOlder && (
+              <div className="day">
+                {older === 'failed' ? (
+                  <button type="button" className="pill text-[var(--ink)]" onClick={() => void loadMore()}>
+                    Load older messages
+                  </button>
+                ) : (
+                  'Loading older messages…'
+                )}
+              </div>
+            )}
+            {messages.isSuccess && items.length === 0 && (
+              <div className="nothing">
+                <b>No messages yet</b>
+                What you write below goes to {customer}.
+              </div>
+            )}
+            {items.map((item) => {
+              switch (item.kind) {
+                case 'day':
+                  return (
+                    <div key={item.key} className="day">
+                      {dayTitle(item.at, now)}
+                    </div>
+                  );
+                case 'note':
+                  return <TeamNote key={item.key} note={item.note} viewerId={viewer?.id} people={people} />;
+                case 'event':
+                  return <CallEvent key={item.key} message={item.message} />;
+                case 'message':
+                  return (
+                    <MessageBubble
+                      key={item.key}
+                      item={item}
+                      viewerId={viewer?.id}
+                      blocked={blocked}
+                      getNewMediaUrl={getNewMediaUrl}
+                    />
+                  );
+              }
+            })}
+          </div>
+        </div>
+        {hasNew && (
+          <button type="button" className="pill new-message" onClick={toEnd}>
+            New message <ChevronDown />
+          </button>
+        )}
+      </div>
+      <div role="status" className="sr-only">
+        {announced}
+      </div>
+      <div role="status">
+        {typing && (
+          <div className="typing">
+            <PersonAvatar name={typing.userName} size="xs" />
+            {firstName(typing.userName)} is replying…
+          </div>
+        )}
+      </div>
+      <Composer
+        conversation={conversation}
+        number={number}
+        onReconnect={onReconnect}
+        // After React has shown the new message.
+        onSent={() => requestAnimationFrame(toEnd)}
+      />
+    </>
+  );
+}
+
+/** The first message below the toolbar, found by halving because this runs on every scroll. */
+function firstOnScreen(
+  scroller: HTMLElement,
+  content: HTMLElement | null,
+): { row: HTMLElement; gap: number } | null {
+  const rows = [...(content?.querySelectorAll<HTMLElement>(':scope > :is(.bubble, .event)') ?? [])];
+  const top = scroller.scrollTop + TOOLBAR;
+  let from = 0;
+  let to = rows.length - 1;
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if (rows[middle]!.offsetTop + rows[middle]!.offsetHeight > top) to = middle;
+    else from = middle + 1;
+  }
+  const row = rows[from];
+  return row ? { row, gap: row.offsetTop - scroller.scrollTop } : null;
+}
+
+function LoadingMessages(): JSX.Element {
+  return (
+    <div className="flex flex-col gap-2" role="status" aria-label="Loading messages">
+      <Skeleton className="h-9 w-2/5 rounded-[17px]" />
+      <Skeleton className="h-14 w-1/2 rounded-[17px]" />
+      <Skeleton className="h-9 w-1/3 self-end rounded-[17px]" />
+      <Skeleton className="h-9 w-2/5 rounded-[17px]" />
     </div>
   );
 }
 
-function StatusIcon({ status }: { status: MessageStatus }): JSX.Element {
-  switch (status) {
-    case 'PENDING':
-      return <Clock className="h-3 w-3" />;
-    case 'SENT':
-      return <Check className="h-3 w-3" />;
-    case 'DELIVERED':
-      return <CheckCheck className="h-3 w-3" />;
-    case 'READ':
-      return <CheckCheck className="h-3 w-3 text-sky-200" />;
-    case 'FAILED':
-      return <X className="h-3 w-3 text-destructive" />;
-  }
+function LoadingChat(): JSX.Element {
+  return (
+    <section className="chat" aria-busy="true">
+      <header className="toolbar chat-toolbar">
+        <Skeleton className="h-7 w-7 rounded-full" />
+        <Skeleton className="h-4 w-36" />
+      </header>
+      <div className="messages">
+        <div className="messages-inner">
+          <LoadingMessages />
+        </div>
+      </div>
+      <div className="notice h-[78px]" />
+    </section>
+  );
 }

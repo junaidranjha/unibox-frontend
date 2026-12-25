@@ -1,23 +1,11 @@
-'use client';
+import { SidebarToggle } from './sidebar-toggle';
 
-import { Moon, Sun } from 'lucide-react';
-import { useTheme } from 'next-themes';
-import { Button } from '@/components/ui/button';
-
-export function Topbar({ title }: { title: string }): JSX.Element {
-  const { theme, setTheme } = useTheme();
+export function Topbar({ title, children }: { title: string; children?: React.ReactNode }): JSX.Element {
   return (
-    <header className="flex h-14 items-center justify-between border-b bg-background px-6">
-      <h1 className="text-sm font-semibold text-muted-foreground">{title}</h1>
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-        aria-label="Toggle theme"
-      >
-        <Sun className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-        <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
-      </Button>
+    <header className="toolbar border-b px-3">
+      <SidebarToggle />
+      <h1 className="flex-1 pl-1 text-[15px] font-bold">{title}</h1>
+      {children}
     </header>
   );
 }

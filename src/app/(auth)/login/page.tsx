@@ -5,70 +5,81 @@ import { useMutation } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
-import { toast } from 'sonner';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import { authApi } from '@/lib/api/endpoints';
+import { apiErrorMessage, apiErrorStatus } from '@/lib/api/errors';
+import { email } from '@/lib/forms';
 import { useAuthStore } from '@/lib/stores/auth.store';
 
-const schema = z.object({
-  email: z.string().email('Enter a valid email'),
-  password: z.string().min(1, 'Password required'),
-});
+const schema = z.object({ email, password: z.string().min(1, 'Enter your password') });
 type FormValues = z.infer<typeof schema>;
+
+/** The page someone wanted before signing in. Only our own pages: anyone can make a link. */
+function wantedPage(): string {
+  const next = new URLSearchParams(window.location.search).get('next') ?? '';
+  return /^\/(inbox|numbers|team|settings)([/?]|$)/.test(next) ? next : '/inbox';
+}
 
 export default function LoginPage(): JSX.Element {
   const router = useRouter();
-  const setSession = useAuthStore((s) => s.setSession);
+  const { setSession, ended } = useAuthStore();
   const form = useForm<FormValues>({ resolver: zodResolver(schema) });
+  const { errors } = form.formState;
 
-  const mutation = useMutation({
+  const login = useMutation({
     mutationFn: authApi.login,
     onSuccess: (data) => {
       setSession(data.user, data.tokens);
-      toast.success(`Welcome back, ${data.user.name}`);
-      router.replace('/inbox');
+      router.replace(wantedPage());
     },
-    onError: () => toast.error('Invalid email or password'),
   });
+  const problem =
+    login.error &&
+    (apiErrorStatus(login.error) === 401
+      ? 'That email or password is not right.'
+      : apiErrorMessage(login.error, 'Unibox cannot be reached. Check your internet connection.'));
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Sign in</CardTitle>
-        <CardDescription>Access your team inbox</CardDescription>
+        <CardDescription>
+          {ended === 'expired' ? 'You were signed out. Sign in again to continue.' : 'Open your team inbox'}
+        </CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="space-y-4" onSubmit={form.handleSubmit((v) => mutation.mutate(v))}>
-          <div className="space-y-1.5">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" autoComplete="email" {...form.register('email')} />
-            {form.formState.errors.email && (
-              <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
-            )}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="password">Password</Label>
-            <Input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              {...form.register('password')}
-            />
-            {form.formState.errors.password && (
-              <p className="text-xs text-destructive">{form.formState.errors.password.message}</p>
-            )}
-          </div>
-          <Button type="submit" className="w-full" disabled={mutation.isPending}>
-            {mutation.isPending ? 'Signing in…' : 'Sign in'}
+        <form className="space-y-3" noValidate onSubmit={form.handleSubmit((v) => login.mutate(v))}>
+          <Field
+            id="email"
+            label="Email"
+            type="email"
+            autoComplete="email"
+            error={errors.email?.message}
+            {...form.register('email')}
+          />
+          <Field
+            id="password"
+            label="Password"
+            type="password"
+            autoComplete="current-password"
+            error={errors.password?.message}
+            {...form.register('password')}
+          />
+          {problem && (
+            <p role="alert" className="text-sm text-destructive">
+              {problem}
+            </p>
+          )}
+          <Button type="submit" className="w-full" disabled={login.isPending}>
+            {login.isPending ? 'Signing in…' : 'Sign in'}
           </Button>
           <p className="text-center text-sm text-muted-foreground">
             No account?{' '}
             <Link className="text-primary underline-offset-4 hover:underline" href="/signup">
-              Create one
+              Create a workspace
             </Link>
           </p>
         </form>

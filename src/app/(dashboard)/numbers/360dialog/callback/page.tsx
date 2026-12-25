@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { numbersApi } from '@/lib/api/endpoints';
+import { apiErrorMessage } from '@/lib/api/errors';
 
 /**
  * Landing page 360dialog redirects to after Integrated Onboarding.
@@ -31,8 +32,8 @@ function FinishConnection(): JSX.Element {
       toast.success('WhatsApp number connected via 360dialog');
       router.replace('/numbers');
     },
-    onError: () => {
-      toast.error('Could not finish 360dialog connection');
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, 'The number was not connected. Try again.'));
       router.replace('/numbers');
     },
   });

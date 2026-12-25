@@ -42,17 +42,17 @@ export function RemoveNumberDialog({ number, onClose }: Props): JSX.Element {
 
       refetchLatest(qc, ['whatsapp-numbers']);
       refetchLatest(qc, ['conversations']);
-      toast.success('Number removed');
+      toast.success('Number deleted');
       onClose();
     },
-    onError: (err) => toast.error(apiErrorMessage(err, 'Could not remove number')),
+    onError: (err) => toast.error(apiErrorMessage(err, 'The number was not deleted. Try again.')),
   });
 
   return (
     <Dialog open onOpenChange={(o) => !o && !remove.isPending && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Remove {number.displayName}?</DialogTitle>
+          <DialogTitle>Delete {number.displayName}?</DialogTitle>
           <DialogDescription>
             This permanently deletes {numberLabel(number)} and every chat and message on it, for your
             whole team. It cannot be undone.

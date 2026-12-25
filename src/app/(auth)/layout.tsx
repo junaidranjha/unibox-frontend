@@ -1,13 +1,16 @@
+import { LogoMark } from '@/components/ui/number-mark';
+
 export default function AuthLayout({ children }: { children: React.ReactNode }): JSX.Element {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40 px-4 py-12">
-      <div className="w-full max-w-md">
-        <div className="mb-8 text-center">
-          <h1 className="text-2xl font-bold tracking-tight">Unibox</h1>
-          <p className="text-sm text-muted-foreground">Team inbox for WhatsApp Business</p>
+    <main className="flex min-h-dvh items-center justify-center bg-[var(--side)] px-4 py-12">
+      <div className="w-full max-w-sm">
+        <div className="mb-6 flex flex-col items-center gap-2 text-center">
+          <LogoMark className="h-10 w-10" />
+          <h1 className="text-xl font-bold">Unibox</h1>
+          <p className="soft text-sm">One inbox for all your WhatsApp numbers</p>
         </div>
         {children}
       </div>
-    </div>
+    </main>
   );
 }

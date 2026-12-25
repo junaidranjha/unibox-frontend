@@ -1,17 +1,54 @@
 'use client';
 
 import { create } from 'zustand';
+import type { ConversationScope } from '@/types/api';
+
+/** A message on its way to the server, or one that did not get there. */
+export interface OutgoingMessage {
+  clientId: string;
+  conversationId: string;
+  text: string;
+  file?: File;
+  createdAt: string;
+  /** Set when the request failed. Trying again with the same clientId is safe. */
+  error?: string;
+  /** The server will not accept it, so trying again is pointless. */
+  refused?: boolean;
+}
+
+/** Something this person sent did not arrive. */
+export interface SendFailure {
+  key: string;
+  conversationId: string;
+  unconfirmed: boolean;
+  reason?: string | null;
+}
 
 interface InboxState {
   selectedConversationId: string | null;
   numberFilter: string | null;
-  scope: 'all' | 'mine' | 'unassigned';
+  scope: ConversationScope;
+  search: string;
   /** Unsent text by conversation id, so a draft can only be sent to the chat it was typed in. */
   drafts: Record<string, string>;
+  noteDrafts: Record<string, string>;
+  /** A chosen file that is not sent yet, by conversation id. */
+  files: Record<string, File | undefined>;
+  outbox: OutgoingMessage[];
+  /** The latest one, for a warning when its chat is not on screen. */
+  failure: SendFailure | null;
+  /** Who is writing a reply, by conversation id. */
+  typing: Record<string, { userId: string; userName: string } | undefined>;
   setSelected: (id: string | null) => void;
   setNumberFilter: (id: string | null) => void;
-  setScope: (scope: 'all' | 'mine' | 'unassigned') => void;
+  setScope: (scope: ConversationScope) => void;
+  setSearch: (search: string) => void;
   setDraft: (conversationId: string, text: string) => void;
+  setNoteDraft: (conversationId: string, text: string) => void;
+  setFile: (conversationId: string, file: File | undefined) => void;
+  putOutgoing: (message: OutgoingMessage) => void;
+  dropOutgoing: (clientId: string) => void;
+  setTyping: (conversationId: string, who: { userId: string; userName: string } | undefined) => void;
   reset: () => void;
 }
 
@@ -19,7 +56,13 @@ const initialState = {
   selectedConversationId: null,
   numberFilter: null,
   scope: 'all',
+  search: '',
   drafts: {},
+  noteDrafts: {},
+  files: {},
+  outbox: [],
+  failure: null,
+  typing: {},
 } satisfies Partial<InboxState>;
 
 export const useInboxStore = create<InboxState>((set) => ({
@@ -27,7 +70,22 @@ export const useInboxStore = create<InboxState>((set) => ({
   setSelected: (id) => set({ selectedConversationId: id }),
   setNumberFilter: (id) => set({ numberFilter: id }),
   setScope: (scope) => set({ scope }),
-  setDraft: (conversationId, text) =>
-    set((s) => ({ drafts: { ...s.drafts, [conversationId]: text } })),
+  setSearch: (search) => set({ search }),
+  setDraft: (id, text) => set((s) => ({ drafts: { ...s.drafts, [id]: text } })),
+  setNoteDraft: (id, text) => set((s) => ({ noteDrafts: { ...s.noteDrafts, [id]: text } })),
+  setFile: (id, file) => set((s) => ({ files: { ...s.files, [id]: file } })),
+  putOutgoing: (message) =>
+    set((s) => ({
+      outbox: s.outbox.some((m) => m.clientId === message.clientId)
+        ? s.outbox.map((m) => (m.clientId === message.clientId ? message : m))
+        : [...s.outbox, message],
+    })),
+  dropOutgoing: (clientId) =>
+    set((s) =>
+      s.outbox.some((m) => m.clientId === clientId)
+        ? { outbox: s.outbox.filter((m) => m.clientId !== clientId) }
+        : s,
+    ),
+  setTyping: (id, who) => set((s) => ({ typing: { ...s.typing, [id]: who } })),
   reset: () => set(initialState),
 }));

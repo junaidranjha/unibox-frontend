@@ -1,16 +1,19 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { Fragment, useEffect } from 'react';
 import { useAuthStore } from '@/lib/stores/auth.store';
 
 export function AuthGate({ children }: { children: React.ReactNode }): JSX.Element | null {
   const router = useRouter();
-  const { user, hydrated } = useAuthStore();
+  const { user, hydrated, ended } = useAuthStore();
 
   useEffect(() => {
-    if (hydrated && !user) router.replace('/login');
-  }, [hydrated, user, router]);
+    if (!hydrated || user) return;
+    // Come back to this page after signing in, unless leaving was the plan.
+    const here = window.location.pathname + window.location.search;
+    router.replace(ended === 'signed-out' ? '/login' : `/login?next=${encodeURIComponent(here)}`);
+  }, [hydrated, user, ended, router]);
 
   if (!hydrated || !user) {
     return (
@@ -19,5 +22,6 @@ export function AuthGate({ children }: { children: React.ReactNode }): JSX.Eleme
       </div>
     );
   }
-  return <>{children}</>;
+  // Another person or workspace starts with fresh screens, even in a tab that stayed open.
+  return <Fragment key={`${user.id}/${user.organizationId}`}>{children}</Fragment>;
 }

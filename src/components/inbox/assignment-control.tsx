@@ -1,69 +1,52 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
-import { refetchLatest } from '@/lib/api/cache';
-import { conversationsApi, membersApi } from '@/lib/api/endpoints';
-import { apiErrorMessage } from '@/lib/api/errors';
+import { ChevronDown, UserPlus, Users } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { useConversationActions } from '@/lib/hooks/use-conversation-actions';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import type { Conversation } from '@/types/api';
+import { AssigneeItems, isManager } from './conversation-menu';
 
 /** Managers may pick anyone; agents may only claim an unassigned chat or release their own. */
 export function AssignmentControl({ conversation }: { conversation: Conversation }): JSX.Element | null {
-  const { id: conversationId, assignment } = conversation;
-  const qc = useQueryClient();
+  const { assignment } = conversation;
   const user = useAuthStore((s) => s.user);
-  const canManage = user?.role === 'OWNER' || user?.role === 'ADMIN';
-  const members = useQuery({ queryKey: ['members'], queryFn: membersApi.list, enabled: canManage });
-
-  const change = useMutation({
-    // Assigning without a user means "auto-assign" to the server, so removing is its own call.
-    mutationFn: (userId: string | null) =>
-      userId ? conversationsApi.assign(conversationId, userId) : conversationsApi.unassign(conversationId),
-    onSuccess: () => toast.success('Assignment updated'),
-    onError: (err) => toast.error(apiErrorMessage(err, 'Could not change the assignment')),
-    // After a failure too: someone else may have changed it first.
-    onSettled: () => {
-      refetchLatest(qc, ['conversation', conversationId]);
-      refetchLatest(qc, ['conversations']);
-    },
-  });
-
+  const { assign } = useConversationActions();
   if (!user) return null;
 
-  if (!canManage) {
+  if (!isManager(user)) {
     if (assignment && assignment.userId !== user.id) return null;
+    const label = assignment ? 'Release' : 'Claim';
     return (
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={change.isPending}
-        onClick={() => change.mutate(assignment ? null : user.id)}
+      <button
+        type="button"
+        className="pill"
+        aria-label={`${label} this chat`}
+        onClick={() => assign(conversation, assignment ? null : { userId: user.id, name: user.name })}
       >
-        {assignment ? 'Release' : 'Claim'}
-      </Button>
+        {assignment ? <Users /> : <UserPlus />}
+        <span className="phone-hidden">{label}</span>
+      </button>
     );
   }
 
-  const assigneeListed = !assignment || members.data?.some((m) => m.userId === assignment.userId);
+  const holder = assignment && (assignment.userId === user.id ? 'You' : assignment.userName);
   return (
-    <select
-      aria-label="Assigned to"
-      className="h-8 rounded-md border bg-background px-2 text-xs"
-      value={assignment?.userId ?? ''}
-      disabled={change.isPending}
-      onChange={(e) => change.mutate(e.target.value || null)}
-    >
-      <option value="">Unassigned</option>
-      {assignment && !assigneeListed && (
-        <option value={assignment.userId}>{assignment.userName}</option>
-      )}
-      {members.data?.map((m) => (
-        <option key={m.userId} value={m.userId}>
-          {m.name}
-        </option>
-      ))}
-    </select>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="pill" aria-label={holder ? `Assigned to ${holder}` : 'Assign this chat'}>
+          {holder ? <Users /> : <UserPlus />}
+          <span className="cut phone-hidden max-w-[130px]">{holder ?? 'Assign'}</span>
+          <ChevronDown className="phone-hidden" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <AssigneeItems conversation={conversation} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

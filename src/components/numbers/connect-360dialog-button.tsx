@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { numbersApi } from '@/lib/api/endpoints';
+import { apiErrorMessage } from '@/lib/api/errors';
 
 /**
  * Kicks off 360dialog's Integrated Onboarding (OAuth-style). Asks the backend
@@ -21,7 +22,7 @@ export function Connect360DialogButton(): JSX.Element {
     onSuccess: ({ url }) => {
       window.location.href = url;
     },
-    onError: () => toast.error('Could not start 360dialog onboarding'),
+    onError: (err) => toast.error(apiErrorMessage(err, '360dialog did not open. Try again.')),
   });
 
   return (

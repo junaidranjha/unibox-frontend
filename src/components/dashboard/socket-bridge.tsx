@@ -1,8 +1,42 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
+import { useEffect } from 'react';
+import { useIgnoreStrayDrops } from '@/lib/hooks/use-file-drop';
+import { useCounts } from '@/lib/hooks/use-inbox-data';
+import { useSendGuard } from '@/lib/hooks/use-send-guard';
 import { useSocket } from '@/lib/hooks/use-socket';
+import { refreshRole } from '@/lib/api/client';
+import { undoLast } from '@/lib/undo';
 
+/** Things that run on every screen while someone is signed in. */
 export function SocketBridge(): null {
   useSocket();
+  useSendGuard();
+  useIgnoreStrayDrops();
+  const pathname = usePathname();
+  const unread = useCounts()?.unread ?? 0;
+
+  useEffect(() => {
+    document.title = unread > 0 ? `(${unread}) Unibox` : 'Unibox';
+  }, [unread, pathname]); // Next resets the title on navigation
+
+  useEffect(() => {
+    const onFocus = (): void => void refreshRole();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key.toLowerCase() !== 'z' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      // In a text field the shortcut belongs to the text.
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable]')) return;
+      if (undoLast()) e.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return null;
 }

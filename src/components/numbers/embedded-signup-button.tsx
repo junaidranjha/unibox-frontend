@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { numbersApi } from '@/lib/api/endpoints';
+import { apiErrorMessage } from '@/lib/api/errors';
 import { useFacebookSdk, type FbLoginResponse } from '@/lib/hooks/use-facebook-sdk';
 
 interface Props {
@@ -38,17 +39,14 @@ export function EmbeddedSignupButton({ metaAppId, graphApiVersion }: Props): JSX
       qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
       toast.success('WhatsApp number connected');
     },
-    onError: (err: unknown) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      toast.error(String((err as any)?.response?.data?.message ?? 'Could not connect number'));
-    },
+    onError: (err) => toast.error(apiErrorMessage(err, 'The number was not connected. Try again.')),
   });
 
   // Meta posts { phone_number_id, waba_id } into the parent window when the
   // user finishes the Embedded Signup iframe flow.
   useEffect(() => {
     function handleMessage(evt: MessageEvent): void {
-      if (!evt.origin.endsWith('facebook.com')) return;
+      if (!/^https:\/\/([\w-]+\.)*facebook\.com$/.test(evt.origin)) return;
       let payload: SignupMessageData | null = null;
       try {
         payload = typeof evt.data === 'string' ? JSON.parse(evt.data) : evt.data;

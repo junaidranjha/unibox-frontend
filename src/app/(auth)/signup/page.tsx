@@ -9,16 +9,17 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import { authApi } from '@/lib/api/endpoints';
+import { apiErrorMessage } from '@/lib/api/errors';
+import { email, newPassword, required } from '@/lib/forms';
 import { useAuthStore } from '@/lib/stores/auth.store';
 
 const schema = z.object({
-  name: z.string().min(1, 'Required'),
-  organizationName: z.string().min(1, 'Required'),
-  email: z.string().email(),
-  password: z.string().min(8, 'At least 8 characters'),
+  name: required('Enter your name'),
+  organizationName: required('Give your workspace a name, such as your company'),
+  email,
+  password: newPassword,
 });
 type FormValues = z.infer<typeof schema>;
 
@@ -26,21 +27,14 @@ export default function SignupPage(): JSX.Element {
   const router = useRouter();
   const setSession = useAuthStore((s) => s.setSession);
   const form = useForm<FormValues>({ resolver: zodResolver(schema) });
+  const { errors } = form.formState;
 
-  const mutation = useMutation({
+  const signup = useMutation({
     mutationFn: authApi.signup,
     onSuccess: (data) => {
       setSession(data.user, data.tokens);
       toast.success(`Welcome, ${data.user.name}`);
       router.replace('/inbox');
-    },
-    onError: (err: unknown) => {
-      const message =
-        typeof err === 'object' && err && 'response' in err
-          ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (err as any).response?.data?.message ?? 'Signup failed'
-          : 'Signup failed';
-      toast.error(String(message));
     },
   });
 
@@ -48,42 +42,48 @@ export default function SignupPage(): JSX.Element {
     <Card>
       <CardHeader>
         <CardTitle>Create your workspace</CardTitle>
-        <CardDescription>Your account will be the organization owner</CardDescription>
+        <CardDescription>You will be its owner and can invite your team.</CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="space-y-4" onSubmit={form.handleSubmit((v) => mutation.mutate(v))}>
-          <div className="space-y-1.5">
-            <Label htmlFor="name">Your name</Label>
-            <Input id="name" {...form.register('name')} />
-            {form.formState.errors.name && (
-              <p className="text-xs text-destructive">{form.formState.errors.name.message}</p>
-            )}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="org">Workspace name</Label>
-            <Input id="org" {...form.register('organizationName')} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" autoComplete="email" {...form.register('email')} />
-            {form.formState.errors.email && (
-              <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
-            )}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="password">Password</Label>
-            <Input
-              id="password"
-              type="password"
-              autoComplete="new-password"
-              {...form.register('password')}
-            />
-            {form.formState.errors.password && (
-              <p className="text-xs text-destructive">{form.formState.errors.password.message}</p>
-            )}
-          </div>
-          <Button type="submit" className="w-full" disabled={mutation.isPending}>
-            {mutation.isPending ? 'Creating…' : 'Create workspace'}
+        <form className="space-y-3" noValidate onSubmit={form.handleSubmit((v) => signup.mutate(v))}>
+          <Field
+            id="name"
+            label="Your name"
+            autoComplete="name"
+            error={errors.name?.message}
+            {...form.register('name')}
+          />
+          <Field
+            id="org"
+            label="Workspace name"
+            autoComplete="organization"
+            error={errors.organizationName?.message}
+            {...form.register('organizationName')}
+          />
+          <Field
+            id="email"
+            label="Email"
+            type="email"
+            autoComplete="email"
+            error={errors.email?.message}
+            {...form.register('email')}
+          />
+          <Field
+            id="password"
+            label="Password"
+            type="password"
+            autoComplete="new-password"
+            hint="At least 8 characters"
+            error={errors.password?.message}
+            {...form.register('password')}
+          />
+          {signup.error && (
+            <p role="alert" className="text-sm text-destructive">
+              {apiErrorMessage(signup.error, 'Unibox cannot be reached. Check your internet connection.')}
+            </p>
+          )}
+          <Button type="submit" className="w-full" disabled={signup.isPending}>
+            {signup.isPending ? 'Creating…' : 'Create workspace'}
           </Button>
           <p className="text-center text-sm text-muted-foreground">
             Already have an account?{' '}
