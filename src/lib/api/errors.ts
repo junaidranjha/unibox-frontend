@@ -14,9 +14,9 @@ export function apiErrorStatus(err: unknown): number | undefined {
 export function apiErrorMessage(err: unknown, fallback: string, crashed = fallback): string {
   if (!axios.isAxiosError<{ message?: string | string[] }>(err)) return fallback;
   const status = err.response?.status;
-  if (status === 429) return 'Too many tries. Wait a minute, then try again.';
   if (status === 500) return crashed; // it only says "Internal server error"
   const message = err.response?.data?.message;
+  if (status === 429 && !message) return 'Too many tries. Wait a few minutes, then try again.';
   if (Array.isArray(message)) return message.join('\n') || fallback;
   return message || fallback;
 }

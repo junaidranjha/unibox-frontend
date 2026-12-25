@@ -20,20 +20,30 @@ import { ROLE_NAMES } from '@/lib/format';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import type { Member, Role } from '@/types/api';
 
+const INVITES_STOP =
+  'If they invited people who have not joined yet, those invite links will stop working. You can invite those people again.';
+
 export default function TeamPage(): JSX.Element {
   const user = useAuthStore((s) => s.user);
   const canManage = isManager(user);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [removing, setRemoving] = useState<Member | null>(null);
+  const [demoting, setDemoting] = useState<Member | null>(null);
 
   const qc = useQueryClient();
   const members = useQuery({ queryKey: ['members'], queryFn: membersApi.list });
   const invites = useQuery({ queryKey: ['invites'], queryFn: invitesApi.list, enabled: canManage });
   const pending = invites.data?.filter((i) => i.status === 'PENDING') ?? [];
+  // The backend cancels what a former admin sent. The list does not say who sent an invite.
+  const invitesMayStop = (m: Member) => m.role === 'ADMIN' && (!invites.data || pending.length > 0);
 
   const updateRole = useMutation({
     mutationFn: ({ id, role }: { id: string; role: Role }) => membersApi.updateRole(id, role),
-    onSuccess: () => toast.success('Role changed'),
+    onSuccess: () => {
+      toast.success('Role changed');
+      setDemoting(null);
+      void qc.invalidateQueries({ queryKey: ['invites'] });
+    },
     onError: (err) => toast.error(apiErrorMessage(err, 'The role was not changed. Try again.')),
     onSettled: () => qc.invalidateQueries({ queryKey: ['members'] }),
   });
@@ -47,6 +57,7 @@ export default function TeamPage(): JSX.Element {
     mutationFn: (m: Member) => membersApi.remove(m.id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['members'] });
+      void qc.invalidateQueries({ queryKey: ['invites'] });
       setRemoving(null);
     },
     onError: (err) => toast.error(apiErrorMessage(err, 'They were not removed. Try again.')),
@@ -124,7 +135,11 @@ export default function TeamPage(): JSX.Element {
                     <Select
                       aria-label={`Role of ${m.name}`}
                       value={m.role}
-                      onChange={(e) => updateRole.mutate({ id: m.id, role: e.target.value as Role })}
+                      onChange={(e) => {
+                        const role = e.target.value as Role;
+                        if (role === 'AGENT' && invitesMayStop(m)) setDemoting(m);
+                        else updateRole.mutate({ id: m.id, role });
+                      }}
                       className="h-[30px] pl-2.5 pr-7 text-[13px] sm:text-[13px]"
                     >
                       <option value="ADMIN">{ROLE_NAMES.ADMIN}</option>
@@ -176,10 +191,24 @@ export default function TeamPage(): JSX.Element {
       </PageBody>
 
       <InviteDialog open={inviteOpen} onOpenChange={setInviteOpen} />
+      {demoting && (
+        <ConfirmDialog
+          title={`Make ${demoting.name} an agent?`}
+          description={INVITES_STOP}
+          action="Make agent"
+          harmless
+          pending={updateRole.isPending}
+          onConfirm={() => updateRole.mutate({ id: demoting.id, role: 'AGENT' })}
+          onClose={() => setDemoting(null)}
+        />
+      )}
       {removing && (
         <ConfirmDialog
           title={`Remove ${removing.name}?`}
-          description="They can no longer open this workspace. Their messages and notes stay. Their chats become unassigned."
+          description={
+            'They can no longer open this workspace. Their messages and notes stay. Their chats become unassigned.' +
+            (invitesMayStop(removing) ? ` ${INVITES_STOP}` : '')
+          }
           action={`Remove ${removing.name}`}
           pending={remove.isPending}
           onConfirm={() => remove.mutate(removing)}

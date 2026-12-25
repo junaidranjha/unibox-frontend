@@ -40,13 +40,14 @@ function Invitation(): JSX.Element {
   if (token && invite.isPending) return <p className="soft text-center text-sm">Checking your invite…</p>;
 
   const status = apiErrorStatus(invite.error) ?? 0;
-  const invalid = !token || (status >= 400 && status < 500);
+  const tooManyTries = status === 429;
+  const invalid = !token || (status >= 400 && status < 500 && !tooManyTries);
   return (
     <Card>
       <CardHeader>
         <CardTitle>{invalid ? 'This invite cannot be used' : 'Your invite did not load'}</CardTitle>
         <CardDescription role="alert">
-          {invalid
+          {invalid || tooManyTries
             ? apiErrorMessage(invite.error, 'The link is not complete. Copy all of it, or ask for a new one.', SERVER_PROBLEM)
             : loadProblem(invite.error)}
         </CardDescription>
