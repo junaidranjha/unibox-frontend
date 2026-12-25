@@ -56,3 +56,6 @@ export function clearToasts(): void {
   current = null;
   toast.dismiss();
 }
+
+/** The notice that somebody gave this person a chat. */
+export const givenToast = (conversationId: string): string => `given-${conversationId}`;

@@ -70,6 +70,7 @@ export function Providers({ children }: { children: React.ReactNode }): JSX.Elem
         {children}
         <Toaster
           position="top-right"
+          mobileOffset={{ top: 62, right: 14, left: 14 }}
           toastOptions={{
             style: {
               background: 'var(--menu-solid)',
@@ -78,15 +79,6 @@ export function Providers({ children }: { children: React.ReactNode }): JSX.Elem
               borderRadius: 12,
               boxShadow: 'var(--float)',
               fontFamily: 'inherit',
-            },
-            actionButtonStyle: {
-              height: 28,
-              padding: '0 12px',
-              borderRadius: 14,
-              background: 'var(--control)',
-              color: 'var(--ink)',
-              boxShadow: 'var(--lift)',
-              fontSize: 13,
             },
           }}
         />

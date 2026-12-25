@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { authApi } from '@/lib/api/endpoints';
-import { apiErrorMessage } from '@/lib/api/errors';
+import { apiErrorMessage, SERVER_PROBLEM } from '@/lib/api/errors';
 import { email, newPassword, required } from '@/lib/forms';
 import { useAuthStore } from '@/lib/stores/auth.store';
 
@@ -79,15 +79,15 @@ export default function SignupPage(): JSX.Element {
           />
           {signup.error && (
             <p role="alert" className="text-sm text-destructive">
-              {apiErrorMessage(signup.error, 'Unibox cannot be reached. Check your internet connection.')}
+              {apiErrorMessage(signup.error, 'Unibox cannot be reached. Check your internet connection.', SERVER_PROBLEM)}
             </p>
           )}
-          <Button type="submit" className="w-full" disabled={signup.isPending}>
+          <Button type="submit" size="lg" className="w-full" disabled={signup.isPending}>
             {signup.isPending ? 'Creating…' : 'Create workspace'}
           </Button>
           <p className="text-center text-sm text-muted-foreground">
             Already have an account?{' '}
-            <Link className="text-primary underline-offset-4 hover:underline" href="/login">
+            <Link className="text-primary underline underline-offset-4" href="/login">
               Sign in
             </Link>
           </p>

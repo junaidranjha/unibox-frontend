@@ -57,7 +57,7 @@
     --bad: #c01c12;
     --bad-fill: #fdeceb;
 
-    --lift: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.09);
+    --shadow-lift: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.09);
     --float: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 10px 30px rgb(0 0 0 / 0.2);
     /* How much of a number's colour goes into a tint. */
     --tint-strength: 12%;
@@ -113,7 +113,7 @@
     --bad: #ff9087;
     --bad-fill: #40201f;
 
-    --lift: 0 0 0 0.5px rgb(255 255 255 / 0.12), 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-lift: 0 0 0 0.5px rgb(255 255 255 / 0.12), 0 1px 2px rgb(0 0 0 / 0.3);
     --float: 0 0 0 0.5px rgb(255 255 255 / 0.18), 0 10px 30px rgb(0 0 0 / 0.2);
     --tint-strength: 34%;
     --on-tint-soft: #c4c4cb;
@@ -159,7 +159,8 @@
     outline-offset: 1px;
   }
 
-  ::placeholder {
+  input::placeholder,
+  textarea::placeholder {
     color: var(--soft);
     opacity: 1;
   }

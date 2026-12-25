@@ -5,18 +5,54 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { membersApi } from '@/lib/api/endpoints';
 import { useConversationActions } from '@/lib/hooks/use-conversation-actions';
 import { useAuthStore } from '@/lib/stores/auth.store';
-import type { Conversation, SessionUser } from '@/types/api';
+import { useInboxStore } from '@/lib/stores/inbox.store';
+import type { Conversation, Member, SessionUser } from '@/types/api';
 
 export const isManager = (user: SessionUser | null): boolean =>
   user?.role === 'OWNER' || user?.role === 'ADMIN';
 
-/** Who a chat can be assigned to. Managers may pick anyone; agents only themselves. */
+/** Agents need permission, given on the Team page, to pass a chat on. */
+export const canHandOver = (user: SessionUser | null): boolean =>
+  isManager(user) || !!user?.canHandOver;
+
+/** A longer list of people is searched in a dialog instead (see PersonPicker). */
+const MENU_LIMIT = 8;
+
+/** Everyone but this person, from A to Z. `hint` tells people with the same name apart. */
+export function teammates(
+  members: Member[] | undefined,
+  userId: string,
+): { userId: string; name: string; email: string; hint?: string }[] {
+  const all = members ?? [];
+  return all
+    .filter((m) => m.userId !== userId)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(({ userId: id, name, email }) => ({
+      userId: id,
+      name,
+      email,
+      hint: all.some((m) => m.userId !== id && m.name === name) ? email : undefined,
+    }));
+}
+
+const PersonName = ({ name, hint }: { name: string; hint?: string }): JSX.Element => (
+  <span className="cut">
+    {name}
+    {hint && <span className="soft"> {hint}</span>}
+  </span>
+);
+
+/**
+ * Who a chat can be assigned to. Managers may pick anyone. Agents claim or release, and with
+ * permission hand over a chat they can see.
+ */
 export function AssigneeItems({
   conversation,
   verbose,
@@ -27,30 +63,70 @@ export function AssigneeItems({
 }): JSX.Element | null {
   const user = useAuthStore((s) => s.user);
   const manager = isManager(user);
-  const members = useQuery({ queryKey: ['members'], queryFn: membersApi.list, enabled: manager });
-  const { assign } = useConversationActions();
+  const allowed = canHandOver(user);
+  const team = useQuery({ queryKey: ['members'], queryFn: membersApi.list, enabled: allowed });
+  const { assign, release } = useConversationActions();
   if (!user) return null;
 
   const me = { userId: user.id, name: user.name };
   const current = conversation.assignment;
+  const others = teammates(team.data, user.id);
+  const large = others.length > MENU_LIMIT;
+  const choose = (): void => useInboxStore.setState({ choosing: conversation });
+  const problem = team.isError ? (
+    <DropdownMenuItem
+      onSelect={(e) => {
+        e.preventDefault(); // keep the menu open to show them
+        void team.refetch();
+      }}
+    >
+      Your team did not load. Try again
+    </DropdownMenuItem>
+  ) : (
+    <DropdownMenuItem disabled>Loading your team…</DropdownMenuItem>
+  );
 
   if (!manager) {
-    return current ? (
-      <DropdownMenuItem onSelect={() => assign(conversation, null)}>Release this chat</DropdownMenuItem>
-    ) : (
-      <DropdownMenuItem onSelect={() => assign(conversation, me)}>Claim this chat</DropdownMenuItem>
+    return (
+      <>
+        {current ? (
+          <DropdownMenuItem onSelect={() => release(conversation)}>Release this chat</DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onSelect={() => assign(conversation, me)}>Claim this chat</DropdownMenuItem>
+        )}
+        {allowed && large && (
+          <DropdownMenuItem onSelect={choose}>Hand over to a teammate…</DropdownMenuItem>
+        )}
+        {allowed && !large && !(team.data && others.length === 0) && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Hand over to</DropdownMenuLabel>
+            {!team.data && problem}
+            {others.map(({ userId, name, hint }) => (
+              <DropdownMenuItem
+                key={userId}
+                onSelect={() =>
+                  useInboxStore.setState({ handOver: { conversation, to: { userId, name, hint } } })
+                }
+              >
+                <PersonName name={name} hint={hint} />
+              </DropdownMenuItem>
+            ))}
+          </>
+        )}
+      </>
     );
   }
 
-  const others = (members.data ?? []).filter((m) => m.userId !== user.id);
   // Someone who left the team can still hold a chat until it is given to somebody else.
-  const former =
-    current && members.data && !members.data.some((m) => m.userId === current.userId)
-      ? [{ userId: current.userId, name: current.userName }]
+  const holder =
+    current && current.userId !== user.id && (large || !others.some((m) => m.userId === current.userId))
+      ? [{ userId: current.userId, name: current.userName, hint: undefined }]
       : [];
+  const listed = [{ ...me, hint: undefined }, ...(large ? [] : others), ...holder];
   return (
     <>
-      {[me, ...others, ...former].map(({ userId, name }) => {
+      {listed.map(({ userId, name, hint }) => {
         const label = userId === user.id ? (verbose ? 'you' : 'You') : name;
         return (
           <DropdownMenuItem
@@ -58,10 +134,16 @@ export function AssigneeItems({
             checked={current?.userId === userId}
             onSelect={() => assign(conversation, { userId, name })}
           >
-            <span className="cut">{verbose ? `Assign to ${label}` : label}</span>
+            <PersonName name={verbose ? `Assign to ${label}` : label} hint={hint} />
           </DropdownMenuItem>
         );
       })}
+      {!team.data && problem}
+      {large && (
+        <DropdownMenuItem onSelect={choose}>
+          {verbose ? 'Assign to someone else…' : 'Someone else…'}
+        </DropdownMenuItem>
+      )}
       <DropdownMenuSeparator />
       <DropdownMenuItem checked={!current} onSelect={() => assign(conversation, null)}>
         Unassigned
@@ -97,11 +179,11 @@ export function ConversationMenu({
             ?.focus();
         }}
       >
-        <AssigneeItems conversation={conversation} verbose />
-        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => setStatus(conversation, resolved ? 'OPEN' : 'RESOLVED')}>
           {resolved ? 'Reopen chat' : 'Resolve chat'}
         </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <AssigneeItems conversation={conversation} verbose />
       </DropdownMenuContent>
     </DropdownMenu>
   );

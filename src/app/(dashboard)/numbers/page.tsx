@@ -91,7 +91,7 @@ export default function NumbersPage(): JSX.Element {
           {numbers.isError && !numbers.data && (
             <SectionRow role="alert">
               <span className="flex-1">Your numbers did not load. {loadProblem(numbers.error)}</span>
-              <Button size="sm" variant="outline" onClick={() => void numbers.refetch()}>
+              <Button variant="outline" onClick={() => void numbers.refetch()}>
                 Try again
               </Button>
             </SectionRow>

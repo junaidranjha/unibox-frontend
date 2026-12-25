@@ -7,6 +7,8 @@ export interface SessionUser {
   organizationId: string;
   organizationName: string;
   role: Role;
+  /** For an agent: may give their chats to a teammate. Owners and admins always can. */
+  canHandOver: boolean;
 }
 
 export interface AuthTokens {
@@ -26,6 +28,8 @@ export interface Member {
   name: string;
   avatarUrl?: string | null;
   role: Role;
+  /** For an agent: may give their chats to a teammate. Owners and admins always can. */
+  canHandOver: boolean;
   createdAt: string;
 }
 
@@ -103,6 +107,11 @@ export interface ConversationAssignmentInfo {
   userId: string;
   userName: string;
   assignedAt: string;
+  /** Who gave it to them. Missing when they took it themselves, or it was automatic. */
+  givenById?: string | null;
+  givenByName?: string | null;
+  /** Given to them, and they have not opened it since. */
+  isNew?: boolean;
 }
 
 export type ConversationStatus = 'OPEN' | 'RESOLVED' | 'SNOOZED';
@@ -157,6 +166,10 @@ export interface ConversationCounts {
   unreadByNumber: Record<string, number>;
   unread: number;
   needsReply: number;
+  /** Chats given to you that you have not opened since, by number id. */
+  givenByNumber: Record<string, number>;
+  /** Chats that are unread, given to you and not opened, or both. */
+  attention: number;
   /** Chats with a team note that mentions you and that you have not opened since. */
   mentions: string[];
 }

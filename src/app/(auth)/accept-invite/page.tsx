@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { authApi } from '@/lib/api/endpoints';
-import { apiErrorMessage, apiErrorStatus, loadProblem } from '@/lib/api/errors';
+import { apiErrorMessage, apiErrorStatus, loadProblem, SERVER_PROBLEM } from '@/lib/api/errors';
 import { newPassword, required } from '@/lib/forms';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import type { InvitePreview } from '@/types/api';
@@ -47,17 +47,17 @@ function Invitation(): JSX.Element {
         <CardTitle>{invalid ? 'This invite cannot be used' : 'Your invite did not load'}</CardTitle>
         <CardDescription role="alert">
           {invalid
-            ? apiErrorMessage(invite.error, 'The link is not complete. Copy all of it, or ask for a new one.')
+            ? apiErrorMessage(invite.error, 'The link is not complete. Copy all of it, or ask for a new one.', SERVER_PROBLEM)
             : loadProblem(invite.error)}
         </CardDescription>
       </CardHeader>
       <CardContent>
         {invalid ? (
-          <Button asChild variant="outline" className="w-full">
+          <Button asChild variant="outline" size="lg" className="w-full">
             <Link href="/login">Go to sign in</Link>
           </Button>
         ) : (
-          <Button variant="outline" className="w-full" onClick={() => void invite.refetch()}>
+          <Button variant="outline" size="lg" className="w-full" onClick={() => void invite.refetch()}>
             Try again
           </Button>
         )}
@@ -126,10 +126,10 @@ function Join({ token, invite }: { token: string; invite: InvitePreview }): JSX.
           />
           {join.error && (
             <p role="alert" className="text-sm text-destructive">
-              {apiErrorMessage(join.error, 'Unibox cannot be reached. Check your internet connection.')}
+              {apiErrorMessage(join.error, 'Unibox cannot be reached. Check your internet connection.', SERVER_PROBLEM)}
             </p>
           )}
-          <Button type="submit" className="w-full" disabled={join.isPending}>
+          <Button type="submit" size="lg" className="w-full" disabled={join.isPending}>
             {join.isPending ? 'Joining…' : `Join ${invite.organizationName}`}
           </Button>
         </form>

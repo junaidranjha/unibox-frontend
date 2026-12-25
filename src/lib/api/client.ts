@@ -30,14 +30,16 @@ function endSession(): void {
 
 let checkedAt = 0;
 
-/** Pick up a role that an admin changed while this person was signed in. */
+/** Pick up a role or permission that an admin changed while this person was signed in. */
 export async function refreshRole(): Promise<void> {
   if (Date.now() - checkedAt < 10_000) return;
   checkedAt = Date.now();
   try {
     const { data: me } = await api.get<Member>('/me');
     const { user, setUser } = useAuthStore.getState();
-    if (user?.id === me.userId && user.role !== me.role) setUser({ ...user, role: me.role });
+    const { role, canHandOver } = me;
+    if (user?.id !== me.userId) return;
+    if (user.role !== role || user.canHandOver !== canHandOver) setUser({ ...user, role, canHandOver });
   } catch {
     /* checked again later */
   }

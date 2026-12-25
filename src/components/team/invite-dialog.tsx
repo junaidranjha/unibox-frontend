@@ -19,6 +19,7 @@ import {
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { invitesApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { email } from '@/lib/forms';
@@ -89,14 +90,10 @@ function InviteForm({
       <Field id="email" label="Email" type="email" error={errors.email?.message} {...form.register('email')} />
       <div className="space-y-1.5">
         <Label htmlFor="role">Role</Label>
-        <select
-          id="role"
-          className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-          {...form.register('role')}
-        >
+        <Select id="role" {...form.register('role')}>
           <option value="AGENT">Agent: only the numbers you give them</option>
           <option value="ADMIN">Admin: all numbers, team and settings</option>
-        </select>
+        </Select>
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
@@ -127,7 +124,7 @@ function InviteLink({ url, onDone }: { url: string; onDone: () => void }): JSX.E
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-2">
+      <div className="flex items-center gap-2">
         <Input
           ref={input}
           readOnly

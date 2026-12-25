@@ -29,8 +29,11 @@ export function placeConversation(qc: QueryClient, conversation: Conversation): 
     const { scope } = queryKey[1] as { scope: ConversationScope };
     // "Needs reply" is ordered by waiting time, and who belongs there is the server's decision.
     if (!list || scope === 'needs-reply') continue;
-    const sorted = loadedConversations(list).sort((a, b) =>
-      (b.lastMessageAt ?? '').localeCompare(a.lastMessageAt ?? ''),
+    // In "Mine", chats that somebody gave them and they have not opened come first.
+    const isNew = (c: Conversation): number => (scope === 'mine' && c.assignment?.isNew ? 1 : 0);
+    const sorted = loadedConversations(list).sort(
+      (a, b) =>
+        isNew(b) - isNew(a) || (b.lastMessageAt ?? '').localeCompare(a.lastMessageAt ?? ''),
     );
     qc.setQueryData<ConversationPages>(queryKey, {
       ...list,

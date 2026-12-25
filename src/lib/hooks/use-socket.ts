@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { toast } from 'sonner';
@@ -18,7 +19,7 @@ import { putMessage, reportFailure } from '@/lib/outbox';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { useConnectionStore } from '@/lib/stores/connection.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
-import { cancelUndo } from '@/lib/undo';
+import { cancelUndo, givenToast } from '@/lib/undo';
 import type { Conversation, Message, Note } from '@/types/api';
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'http://localhost:4000';
@@ -34,6 +35,7 @@ const TYPING_EVERY_MS = 3_000;
 const TYPING_LASTS_MS = 5_000;
 
 type MessagePayload = { conversationId: string; message: Message };
+type AssignedPayload = { conversation: Conversation; assignedByName: string };
 type TypingPayload = { conversationId: string; userId: string; userName: string };
 
 let live: Socket | null = null;
@@ -60,21 +62,25 @@ function refetchInbox(qc: QueryClient): void {
 function hideConversation(qc: QueryClient, id: string): void {
   const inbox = useInboxStore.getState();
   const open = inbox.selectedConversationId === id;
+  const ownDoing = inbox.leaving === id; // and said there
+  const deciding = [inbox.handOver?.conversation, inbox.choosing].find((c) => c?.id === id);
   // A list still on its first load may be about to include it.
   const listed = qc
     .getQueriesData<ConversationPages>({ queryKey: ['conversations'] })
     .some(([, list]) => !list || loadedConversations(list).some((c) => c.id === id));
 
   cancelUndo(id);
-  if (open) {
-    const chat = qc.getQueryData<Conversation>(['conversation', id]);
-    inbox.setSelected(null);
+  toast.dismiss(givenToast(id));
+  if ((open || deciding) && !ownDoing) {
+    const chat = qc.getQueryData<Conversation>(['conversation', id]) ?? deciding;
     toast.message(
       chat
         ? `You can no longer see the chat with ${contactName(chat.contact)}`
         : 'That chat is no longer available to you',
     );
+    if (deciding) useInboxStore.setState({ handOver: null, choosing: null });
   }
+  if (open) inbox.setSelected(null);
   dropConversation(qc, id);
   if (listed) refetchLists(qc);
 }
@@ -84,6 +90,7 @@ export function useSocket(): void {
   const userId = useAuthStore((s) => s.user?.id);
   const organizationId = useAuthStore((s) => s.user?.organizationId);
   const qc = useQueryClient();
+  const router = useRouter();
 
   useEffect(() => {
     if (!userId) return;
@@ -217,6 +224,26 @@ export function useSocket(): void {
       placeConversation(qc, conv);
       patchLoaded<Conversation>(qc, ['conversation', conv.id], () => conv);
       refetchLists(qc);
+      if (conv.assignment?.userId !== userId) toast.dismiss(givenToast(conv.id));
+    });
+
+    socket.on('conversation.assigned', ({ conversation, assignedByName }: AssignedPayload) => {
+      refetchLatest(qc, ['whatsapp-numbers']); // it may be on a number that is new to this person
+      toast.message(`${assignedByName} gave you the chat with ${contactName(conversation.contact)}`, {
+        id: givenToast(conversation.id),
+        duration: 15_000,
+        action: {
+          label: 'Open chat',
+          onClick: () => {
+            useInboxStore.setState({
+              selectedConversationId: conversation.id,
+              handOver: null,
+              choosing: null,
+            });
+            router.push('/inbox');
+          },
+        },
+      });
     });
 
     socket.on('number.updated', () => {
@@ -242,5 +269,5 @@ export function useSocket(): void {
       socket.off();
       socket.disconnect();
     };
-  }, [userId, organizationId, qc]);
+  }, [userId, organizationId, qc, router]);
 }

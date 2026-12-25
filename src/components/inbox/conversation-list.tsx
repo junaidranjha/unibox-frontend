@@ -1,6 +1,6 @@
 'use client';
 
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, X } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -14,7 +14,7 @@ import { useCounts, useNumbers } from '@/lib/hooks/use-inbox-data';
 import { useNow } from '@/lib/hooks/use-now';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
-import type { ConversationScope } from '@/types/api';
+import type { Conversation, ConversationScope } from '@/types/api';
 import { ConversationMenu, isManager } from './conversation-menu';
 import { ConversationRow } from './conversation-row';
 
@@ -39,6 +39,33 @@ function useDebounced(value: string, ms: number): string {
     return () => clearTimeout(timer);
   }, [value, ms]);
   return settled;
+}
+
+/**
+ * In "Mine", chats that somebody gave this person come first until they are opened. An opened one
+ * keeps its place until the filter, number or search changes: if it moved at once, the second click
+ * of a double-click would open the chat below it.
+ */
+function useSteadyOrder(
+  chats: Conversation[],
+  viewerId: string | undefined,
+  scope: ConversationScope,
+  filter: string,
+): Conversation[] {
+  const qc = useQueryClient();
+  const first = useRef<{ view: string; ids: string[] }>({ view: '', ids: [] });
+  const view = `${scope} ${filter}`;
+  if (first.current.view !== view) first.current = { view, ids: [] };
+  if (scope !== 'mine') return chats;
+
+  const { ids } = first.current;
+  const arrived = chats.filter((c) => c.assignment?.isNew && !ids.includes(c.id)).map((c) => c.id);
+  if (arrived.length > 0) first.current.ids = [...arrived, ...ids];
+  const top = first.current.ids
+    // Once opened it may belong on a page of the list that is not loaded.
+    .map((id) => chats.find((c) => c.id === id) ?? qc.getQueryData<Conversation>(['conversation', id]))
+    .filter((c): c is Conversation => !!c && c.assignment?.userId === viewerId);
+  return [...top, ...chats.filter((c) => !first.current.ids.includes(c.id))];
 }
 
 export function ConversationList(): JSX.Element {
@@ -76,7 +103,7 @@ export function ConversationList(): JSX.Element {
     // While typing, keep the last results instead of flashing an empty list.
     placeholderData: (previous, query) => (query?.queryKey[1].q !== q ? previous : undefined),
   });
-  const chats = loadedConversations(list.data);
+  const chats = useSteadyOrder(loadedConversations(list.data), viewerId, scope, `${numberFilter} ${q}`);
   const { fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = list;
 
   const end = useRef<HTMLDivElement>(null);
@@ -111,6 +138,10 @@ export function ConversationList(): JSX.Element {
   }, [filterGone, setNumberFilter]);
 
   const unread = number ? counts?.unreadByNumber[number.id] ?? 0 : counts?.unread ?? 0;
+  const given = number
+    ? counts?.givenByNumber[number.id] ?? 0
+    : Object.values(counts?.givenByNumber ?? {}).reduce((sum, n) => sum + n, 0);
+  const news = [unread > 0 && `${unread} unread`, given > 0 && `${given} new to you`].filter(Boolean);
   const total = list.data?.pages[0]?.meta.total;
   const tabStop = [focusedId, openId].find((id) => chats.some((c) => c.id === id)) ?? chats[0]?.id;
   const menuChat = menu && chats.find((c) => c.id === menu.id);
@@ -173,7 +204,7 @@ export function ConversationList(): JSX.Element {
             {number?.displayName ?? 'All chats'}
           </span>
           <small className="soft digits block text-[11px] font-normal">
-            {unread > 0 ? `${unread} unread` : total === undefined ? '\u00a0' : plural(total, 'chat')}
+            {news.length > 0 ? news.join(', ') : total === undefined ? '\u00a0' : plural(total, 'chat')}
           </small>
         </h1>
         {number && (
@@ -233,6 +264,12 @@ export function ConversationList(): JSX.Element {
               onClick={() => setScope(s.scope)}
             >
               {s.label}
+              {s.scope === 'mine' && given > 0 && (
+                <span className="new-tag ml-1 !px-[5px]" title={`${given} new to you`}>
+                  {given > 99 ? '99+' : given}
+                  <span className="sr-only"> new to you</span>
+                </span>
+              )}
             </button>
           ))}
         </div>

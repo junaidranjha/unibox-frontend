@@ -9,24 +9,26 @@ import {
 import { useConversationActions } from '@/lib/hooks/use-conversation-actions';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import type { Conversation } from '@/types/api';
-import { AssigneeItems, isManager } from './conversation-menu';
+import { AssigneeItems, canHandOver, isManager } from './conversation-menu';
 
-/** Managers may pick anyone; agents may only claim an unassigned chat or release their own. */
+/** One button for agents who can only claim or release; a menu for everyone who can choose a person. */
 export function AssignmentControl({ conversation }: { conversation: Conversation }): JSX.Element | null {
   const { assignment } = conversation;
   const user = useAuthStore((s) => s.user);
-  const { assign } = useConversationActions();
+  const { assign, release } = useConversationActions();
   if (!user) return null;
 
-  if (!isManager(user)) {
-    if (assignment && assignment.userId !== user.id) return null;
+  if (!isManager(user) && assignment && assignment.userId !== user.id) return null;
+  if (!canHandOver(user)) {
     const label = assignment ? 'Release' : 'Claim';
     return (
       <button
         type="button"
         className="pill"
         aria-label={`${label} this chat`}
-        onClick={() => assign(conversation, assignment ? null : { userId: user.id, name: user.name })}
+        onClick={() =>
+          assignment ? release(conversation) : assign(conversation, { userId: user.id, name: user.name })
+        }
       >
         {assignment ? <Users /> : <UserPlus />}
         <span className="phone-hidden">{label}</span>

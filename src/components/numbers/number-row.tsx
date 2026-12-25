@@ -122,7 +122,7 @@ export function NumberRow({
 
       <NumberState number={n} className="hidden sm:flex" />
       {canManage && linked && n.isActive && !n.isConnected && (
-        <Button size="sm" onClick={() => onOpen('reconnect')}>
+        <Button onClick={() => onOpen('reconnect')}>
           Connect
         </Button>
       )}

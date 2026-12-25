@@ -68,6 +68,8 @@ export const membersApi = {
   list: () => api.get<Member[]>('/members').then((r) => r.data),
   updateRole: (membershipId: string, role: Role) =>
     api.patch<Member>(`/members/${membershipId}/role`, { role }).then((r) => r.data),
+  updatePermissions: (membershipId: string, body: { canHandOver: boolean }) =>
+    api.patch<Member>(`/members/${membershipId}/permissions`, body).then((r) => r.data),
   remove: (membershipId: string) => api.delete<void>(`/members/${membershipId}`).then((r) => r.data),
 };
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronLeft, PanelRight, RotateCcw } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, PanelRight, RotateCcw, UserCheck } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ConnectUnofficialDialog } from '@/components/numbers/connect-unofficial-dialog';
@@ -14,7 +14,7 @@ import { conversationsApi } from '@/lib/api/endpoints';
 import { apiErrorStatus, loadProblem } from '@/lib/api/errors';
 import { resolveMediaUrl } from '@/lib/api/media';
 import { fetchLatest, fetchMessage, loadOlder, messagesKey } from '@/lib/api/messages';
-import { contactName, dayTitle, firstName, isUnnamed } from '@/lib/format';
+import { clockTime, contactName, dayTitle, firstName, isUnnamed } from '@/lib/format';
 import { useConversationActions } from '@/lib/hooks/use-conversation-actions';
 import { useFileDrop } from '@/lib/hooks/use-file-drop';
 import { canSend, useCounts, useNumbers } from '@/lib/hooks/use-inbox-data';
@@ -25,7 +25,8 @@ import { useUiStore } from '@/lib/stores/ui.store';
 import { buildTimeline } from '@/lib/timeline';
 import { attachFile } from '@/lib/upload';
 import { formatPhone } from '@/lib/utils';
-import type { Conversation } from '@/types/api';
+import { givenToast } from '@/lib/undo';
+import type { Conversation, ConversationAssignmentInfo } from '@/types/api';
 import { AssignmentControl } from './assignment-control';
 import { Composer } from './composer';
 import { DetailsPanel } from './details-panel';
@@ -96,13 +97,16 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
   );
 }
 
-/** Clear "unread" for the team while this person is really looking at the chat. */
+/** Clear "unread" for the team, and what is new to this person, while this person is really looking at the chat. */
 function useMarkRead(conversation: Conversation | undefined): void {
   const qc = useQueryClient();
   const mentioned = useCounts()?.mentions.includes(conversation?.id ?? '') ?? false;
   const [looking, setLooking] = useState(true);
   const id = conversation?.id;
   const unread = conversation?.unreadCount ?? 0;
+  const viewerId = useAuthStore((s) => s.user?.id);
+  const assignment = conversation?.assignment;
+  const isNew = !!assignment?.isNew && assignment.userId === viewerId;
 
   useEffect(() => {
     const check = (): void => setLooking(document.visibilityState === 'visible' && document.hasFocus());
@@ -117,13 +121,21 @@ function useMarkRead(conversation: Conversation | undefined): void {
   }, []);
 
   useEffect(() => {
-    if (!id || !looking || (unread === 0 && !mentioned)) return;
+    if (!id || !looking || (unread === 0 && !mentioned && !isNew)) return;
+    toast.dismiss(givenToast(id));
     conversationsApi
       .markRead(id)
-      .then(() => patchConversation(qc, id, { unreadCount: 0 }))
+      .then(() =>
+        patchConversation(qc, id, {
+          unreadCount: 0,
+          ...(isNew && { assignment: { ...assignment, isNew: false } }),
+        }),
+      )
       .catch(() => undefined) // tried again when something new arrives
       .finally(() => refetchLists(qc));
-  }, [id, looking, unread, mentioned, qc]);
+    // `assignment` only matters while `isNew`, and then changes with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, looking, unread, mentioned, isNew, qc]);
 }
 
 function Toolbar({
@@ -235,9 +247,10 @@ function Messages({
         hasOlder: messages.data?.hasOlder ?? false,
         notes: notes.data ?? [],
         outbox: allOutgoing.filter((m) => m.conversationId === conversationId),
+        assignment: conversation.assignment,
         userId: viewer?.id,
       }),
-    [messages.data, notes.data, allOutgoing, conversationId, viewer?.id],
+    [messages.data, notes.data, allOutgoing, conversationId, conversation.assignment, viewer?.id],
   );
 
   // ---------- scrolling ----------
@@ -271,7 +284,7 @@ function Messages({
   }, [settle]);
 
   const lastItem = items[items.length - 1];
-  const customer = firstName(contactName(conversation.contact));
+  const customer = contactName(conversation.contact);
   const loaded = !!messages.data;
   useLayoutEffect(() => {
     settle();
@@ -279,7 +292,7 @@ function Messages({
     const before = lastSeen.current;
     lastSeen.current = lastItem?.key ?? '';
     if (!before || !lastItem || lastItem.key === before) return;
-    if (!atEnd.current) setHasNew(true);
+    if (!atEnd.current && lastItem.kind !== 'given') setHasNew(true);
     if (lastItem.kind === 'message' && lastItem.message.direction === 'INBOUND') {
       setAnnounced(`${customer}: ${lastItem.message.text ?? lastItem.message.label ?? 'New message'}`);
     }
@@ -385,6 +398,8 @@ function Messages({
                   return <TeamNote key={item.key} note={item.note} viewerId={viewer?.id} people={people} />;
                 case 'event':
                   return <CallEvent key={item.key} message={item.message} />;
+                case 'given':
+                  return <Given key={item.key} given={item.given} viewerId={viewer?.id} />;
                 case 'message':
                   return (
                     <MessageBubble
@@ -424,6 +439,22 @@ function Messages({
         onSent={() => requestAnimationFrame(toEnd)}
       />
     </>
+  );
+}
+
+function Given({
+  given,
+  viewerId,
+}: {
+  given: ConversationAssignmentInfo;
+  viewerId: string | undefined;
+}): JSX.Element {
+  const by = given.givenById === viewerId ? 'You' : given.givenByName;
+  const to = given.userId === viewerId ? 'you' : given.userName;
+  return (
+    <div className="event soft">
+      <UserCheck aria-hidden /> {by} gave {to} this chat, {clockTime(given.assignedAt)}
+    </div>
   );
 }
 

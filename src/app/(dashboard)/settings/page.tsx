@@ -102,7 +102,7 @@ function Labels({ canDelete }: { canDelete: boolean }): JSX.Element {
         {labels.isError && !labels.data && (
           <SectionRow role="alert">
             <span className="flex-1">Labels did not load. {loadProblem(labels.error)}</span>
-            <Button size="sm" variant="outline" onClick={() => void labels.refetch()}>
+            <Button variant="outline" onClick={() => void labels.refetch()}>
               Try again
             </Button>
           </SectionRow>

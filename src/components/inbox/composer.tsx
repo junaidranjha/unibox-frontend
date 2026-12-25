@@ -9,7 +9,7 @@ import { NumberTag } from '@/components/ui/number-mark';
 import { patchLoaded, refetchLatest } from '@/lib/api/cache';
 import { conversationsApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, apiErrorStatus } from '@/lib/api/errors';
-import { contactName, fileSize, firstName } from '@/lib/format';
+import { contactName, fileSize } from '@/lib/format';
 import { useConversationActions } from '@/lib/hooks/use-conversation-actions';
 import { canSend } from '@/lib/hooks/use-inbox-data';
 import { useObjectUrl } from '@/lib/hooks/use-object-url';
@@ -49,7 +49,7 @@ interface Props {
 export function Composer({ conversation, number, onSent, onReconnect }: Props): JSX.Element {
   const { id, contact, status } = conversation;
   const { setStatus } = useConversationActions();
-  const name = firstName(contactName(contact));
+  const name = contactName(contact);
   const unsent = useInboxStore((s) => !!(s.drafts[id]?.trim() || s.noteDrafts[id]?.trim() || s.files[id]));
 
   if (status === 'RESOLVED') {
@@ -95,7 +95,7 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
   const setText = note ? setNoteDraft : setDraft;
 
   const working = canSend(number);
-  const name = firstName(contactName(contact));
+  const name = contactName(contact);
   const label = note ? 'Add note' : `Send from ${number?.displayName ?? 'your number'}`;
 
   const mentionable = queryOptions({
@@ -118,7 +118,7 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
       });
       if (nobody) {
         const typed = v.text.slice(nobody.start, nobody.end);
-        toast.message(`${typed} was not notified. Choose a name from the list after typing @.`);
+        toast.message(`${typed} was not notified. They cannot see this chat, or nobody in your team has that name.`);
       }
       return created;
     },

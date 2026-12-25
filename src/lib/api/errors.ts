@@ -6,12 +6,16 @@ export function apiErrorStatus(err: unknown): number | undefined {
   return axios.isAxiosError(err) ? err.response?.status : undefined;
 }
 
-/** The backend's own message for a failed request, or `fallback` if it did not send one. */
-export function apiErrorMessage(err: unknown, fallback: string): string {
+/**
+ * The backend's own message for a failed request, or `fallback` if it did not send one. A fallback
+ * that says what went wrong ("The role was not changed") also serves for a crash of the server; one
+ * that blames the connection does not, so then pass SERVER_PROBLEM as `crashed`.
+ */
+export function apiErrorMessage(err: unknown, fallback: string, crashed = fallback): string {
   if (!axios.isAxiosError<{ message?: string | string[] }>(err)) return fallback;
   const status = err.response?.status;
   if (status === 429) return 'Too many tries. Wait a minute, then try again.';
-  if (status === 500) return SERVER_PROBLEM; // it only says "Internal server error"
+  if (status === 500) return crashed; // it only says "Internal server error"
   const message = err.response?.data?.message;
   if (Array.isArray(message)) return message.join('\n') || fallback;
   return message || fallback;

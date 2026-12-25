@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { authApi } from '@/lib/api/endpoints';
-import { apiErrorMessage, apiErrorStatus } from '@/lib/api/errors';
+import { apiErrorMessage, apiErrorStatus, SERVER_PROBLEM } from '@/lib/api/errors';
 import { email } from '@/lib/forms';
 import { useAuthStore } from '@/lib/stores/auth.store';
 
@@ -40,7 +40,7 @@ export default function LoginPage(): JSX.Element {
     login.error &&
     (apiErrorStatus(login.error) === 401
       ? 'That email or password is not right.'
-      : apiErrorMessage(login.error, 'Unibox cannot be reached. Check your internet connection.'));
+      : apiErrorMessage(login.error, 'Unibox cannot be reached. Check your internet connection.', SERVER_PROBLEM));
 
   return (
     <Card>
@@ -73,12 +73,12 @@ export default function LoginPage(): JSX.Element {
               {problem}
             </p>
           )}
-          <Button type="submit" className="w-full" disabled={login.isPending}>
+          <Button type="submit" size="lg" className="w-full" disabled={login.isPending}>
             {login.isPending ? 'Signing in…' : 'Sign in'}
           </Button>
           <p className="text-center text-sm text-muted-foreground">
             No account?{' '}
-            <Link className="text-primary underline-offset-4 hover:underline" href="/signup">
+            <Link className="text-primary underline underline-offset-4" href="/signup">
               Create a workspace
             </Link>
           </p>

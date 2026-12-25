@@ -27,6 +27,7 @@ DialogOverlay.displayName = 'DialogOverlay';
 
 /** What to return to. A menu closes as its dialog opens, so then it is the button of that menu. */
 function openerOf(focused: Element | null): HTMLElement | null {
+  if (focused === document.body) return null; // what had the keyboard is already gone
   const menu = focused?.closest('[role="menu"]');
   const button = menu && document.getElementById(menu.getAttribute('aria-labelledby') ?? '');
   return button ?? (focused as HTMLElement | null);
@@ -34,8 +35,11 @@ function openerOf(focused: Element | null): HTMLElement | null {
 
 export const DialogContent = forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    /** Where the keyboard goes afterwards, if not to what opened the dialog. */
+    returnFocus?: (opener: HTMLElement | null) => HTMLElement | null | undefined;
+  }
+>(({ className, children, onOpenAutoFocus, onCloseAutoFocus, onInteractOutside, returnFocus, ...props }, ref) => {
   const opener = useRef<HTMLElement | null>(null);
   return (
     <DialogPortal>
@@ -51,12 +55,18 @@ export const DialogContent = forwardRef<
           onCloseAutoFocus?.(e);
           if (e.defaultPrevented) return;
           e.preventDefault();
-          if (opener.current?.isConnected) opener.current.focus();
+          const connected = opener.current?.isConnected ? opener.current : null;
+          (returnFocus ? returnFocus(connected) : connected)?.focus();
+        }}
+        onInteractOutside={(e) => {
+          // A notice is on top of the dialog, so using it must not close what is below.
+          if ((e.target as Element | null)?.closest?.('[data-sonner-toaster]')) e.preventDefault();
+          else onInteractOutside?.(e);
         }}
         className={cn(
           // The animation replaces the transform that centres it, so it needs the same offset.
           'data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-1/2 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-1/2',
-          'fixed left-[50%] top-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl bg-background p-5 shadow-[var(--float)] duration-150 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+          'fixed left-[50%] top-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl bg-background p-5 [box-shadow:var(--float)] duration-150 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
           className,
         )}
         {...props}
@@ -74,14 +84,14 @@ DialogContent.displayName = 'DialogContent';
 
 export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>): JSX.Element {
   return (
-    <div className={cn('flex flex-col space-y-1.5 pr-8', className)} {...props} />
+    <div className={cn('flex flex-col space-y-1.5', className)} {...props} />
   );
 }
 
 export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>): JSX.Element {
   return (
     <div
-      className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)}
+      className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end [form_&]:pt-2', className)}
       {...props}
     />
   );
@@ -93,7 +103,7 @@ export const DialogTitle = forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn('text-[17px] font-bold leading-tight', className)}
+    className={cn('pr-8 text-[17px] font-bold leading-tight', className)}
     {...props}
   />
 ));
@@ -105,7 +115,7 @@ export const DialogDescription = forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Description
     ref={ref}
-    className={cn('text-sm text-muted-foreground', className)}
+    className={cn('text-pretty text-sm text-muted-foreground', className)}
     {...props}
   />
 ));

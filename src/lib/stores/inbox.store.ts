@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import type { ConversationScope } from '@/types/api';
+import type { Conversation, ConversationScope } from '@/types/api';
 
 /** A message on its way to the server, or one that did not get there. */
 export interface OutgoingMessage {
@@ -24,6 +24,13 @@ export interface SendFailure {
   reason?: string | null;
 }
 
+/** An agent is about to lose a chat for good, and confirms it first. */
+export interface HandOver {
+  conversation: Conversation;
+  /** Null to release it, for someone who does not have its number. */
+  to: { userId: string; name: string; /** Tells two people with one name apart. */ hint?: string } | null;
+}
+
 interface InboxState {
   selectedConversationId: string | null;
   numberFilter: string | null;
@@ -37,6 +44,11 @@ interface InboxState {
   outbox: OutgoingMessage[];
   /** The latest one, for a warning when its chat is not on screen. */
   failure: SendFailure | null;
+  handOver: HandOver | null;
+  /** The chat this person is giving up right now, so losing it is no surprise. */
+  leaving: string | null;
+  /** Choosing who gets this chat, in a team too large for a menu. */
+  choosing: Conversation | null;
   /** Who is writing a reply, by conversation id. */
   typing: Record<string, { userId: string; userName: string } | undefined>;
   setSelected: (id: string | null) => void;
@@ -62,6 +74,9 @@ const initialState = {
   files: {},
   outbox: [],
   failure: null,
+  handOver: null,
+  leaving: null,
+  choosing: null,
   typing: {},
 } satisfies Partial<InboxState>;
 

@@ -62,7 +62,7 @@ export function AssignUsersDialog({ number, open, onOpenChange }: Props): JSX.El
           {members.isError && !members.data && (
             <div className="flex items-center gap-3 p-2 text-sm" role="alert">
               <span className="flex-1">Your team did not load. {loadProblem(members.error)}</span>
-              <Button size="sm" variant="outline" onClick={() => void members.refetch()}>
+              <Button variant="outline" onClick={() => void members.refetch()}>
                 Try again
               </Button>
             </div>

@@ -44,6 +44,8 @@ export const ConversationRow = memo(function ConversationRow({
       outbox.findLast((m) => m.conversationId === c.id),
   );
   const preview = previewLine(c, viewerId, number, { outgoing, draft, noteDraft, file });
+  // What was found, unless a message still has to be sent again.
+  const found = !outgoing?.error && c.matchedText;
   const name = contactName(c.contact);
   const holder = c.assignment;
   return (
@@ -73,8 +75,8 @@ export const ConversationRow = memo(function ConversationRow({
           )}
         </span>
         <span className="line">
-          <span className="preview cut" dir="auto" data-failed={preview.failed ? '' : undefined}>
-            {c.matchedText && !outgoing?.error ? <Highlighted text={c.matchedText} words={search} /> : preview.text}
+          <span className="preview cut" dir="auto" data-failed={preview.failed && !found ? '' : undefined}>
+            {found ? <Highlighted text={found} words={search} /> : preview.text}
           </span>
           {mentioned && (
             <span className="count-badge" data-kind="mention" aria-label="You were mentioned in a team note">
@@ -89,15 +91,19 @@ export const ConversationRow = memo(function ConversationRow({
         </span>
         <span className="line mt-[3px] text-xs">
           <NumberTag number={number} />
-          <span className="soft flex-none">
-            {resolved
-              ? 'Resolved'
-              : !holder
-                ? 'Unassigned'
-                : holder.userId === viewerId
-                  ? 'You'
-                  : firstName(holder.userName)}
-          </span>
+          {holder?.isNew && holder.userId === viewerId ? (
+            <span className="new-tag">New to you</span>
+          ) : (
+            <span className="soft flex-none">
+              {resolved
+                ? 'Resolved'
+                : !holder
+                  ? 'Unassigned'
+                  : holder.userId === viewerId
+                    ? 'You'
+                    : firstName(holder.userName)}
+            </span>
+          )}
         </span>
       </span>
     </button>

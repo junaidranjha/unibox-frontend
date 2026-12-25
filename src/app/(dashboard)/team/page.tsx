@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { IconButton } from '@/components/ui/icon-button';
 import { PersonAvatar } from '@/components/ui/person-avatar';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { invitesApi, membersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, loadProblem } from '@/lib/api/errors';
@@ -36,6 +37,12 @@ export default function TeamPage(): JSX.Element {
     onError: (err) => toast.error(apiErrorMessage(err, 'The role was not changed. Try again.')),
     onSettled: () => qc.invalidateQueries({ queryKey: ['members'] }),
   });
+  const permit = useMutation({
+    mutationFn: ({ id, canHandOver }: { id: string; canHandOver: boolean }) =>
+      membersApi.updatePermissions(id, { canHandOver }),
+    onError: (err) => toast.error(apiErrorMessage(err, 'This was not changed. Try again.')),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['members'] }),
+  });
   const remove = useMutation({
     mutationFn: (m: Member) => membersApi.remove(m.id),
     onSuccess: () => {
@@ -56,7 +63,12 @@ export default function TeamPage(): JSX.Element {
       <PageBody>
         <Section
           title="People"
-          description="Agents see only the numbers they are given. Owners and admins see every number."
+          description="Agents see the numbers they are given, and any chat given to them. Owners and admins see everything."
+          footnote={
+            canManage &&
+            members.data?.some((m) => m.role === 'AGENT') &&
+            'An agent who can hand chats to teammates may give them to anyone in the team, even someone without that number.'
+          }
           action={
             canManage && (
               <Button onClick={() => setInviteOpen(true)}>
@@ -74,13 +86,14 @@ export default function TeamPage(): JSX.Element {
           {members.isError && !members.data && (
             <SectionRow role="alert">
               <span className="flex-1">Your team did not load. {loadProblem(members.error)}</span>
-              <Button size="sm" variant="outline" onClick={() => void members.refetch()}>
+              <Button variant="outline" onClick={() => void members.refetch()}>
                 Try again
               </Button>
             </SectionRow>
           )}
           {members.data?.map((m) => {
             const editable = canManage && m.role !== 'OWNER' && m.userId !== user?.id;
+            const changing = permit.isPending && permit.variables.id === m.id;
             return (
               <SectionRow key={m.id}>
                 <PersonAvatar name={m.name} size="s" />
@@ -90,18 +103,33 @@ export default function TeamPage(): JSX.Element {
                     {m.userId === user?.id && <span className="soft font-normal"> (you)</span>}
                   </div>
                   <div className="soft cut text-xs">{m.email}</div>
+                  {editable && m.role === 'AGENT' && (
+                    <label className="mt-0.5 flex min-h-6 w-fit items-center gap-2 text-xs max-[760px]:min-h-10">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 flex-none"
+                        checked={changing ? permit.variables.canHandOver : m.canHandOver}
+                        // Not disabled while saving, which would take the keyboard away from it.
+                        onChange={(e) =>
+                          !permit.isPending && permit.mutate({ id: m.id, canHandOver: e.target.checked })
+                        }
+                      />
+                      Can hand chats to teammates
+                      <span className="sr-only">: {m.name}</span>
+                    </label>
+                  )}
                 </div>
                 {editable ? (
                   <>
-                    <select
+                    <Select
                       aria-label={`Role of ${m.name}`}
                       value={m.role}
                       onChange={(e) => updateRole.mutate({ id: m.id, role: e.target.value as Role })}
-                      className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                      className="h-[30px] pl-2.5 pr-7 text-[13px] sm:text-[13px]"
                     >
                       <option value="ADMIN">{ROLE_NAMES.ADMIN}</option>
                       <option value="AGENT">{ROLE_NAMES.AGENT}</option>
-                    </select>
+                    </Select>
                     <IconButton label={`Remove ${m.name}`} onClick={() => setRemoving(m)}>
                       <Trash2 className="h-4 w-4" />
                     </IconButton>
@@ -118,7 +146,7 @@ export default function TeamPage(): JSX.Element {
           <Section title="Waiting to join">
             <SectionRow role="alert">
               <span className="flex-1">Open invites did not load. {loadProblem(invites.error)}</span>
-              <Button size="sm" variant="outline" onClick={() => void invites.refetch()}>
+              <Button variant="outline" onClick={() => void invites.refetch()}>
                 Try again
               </Button>
             </SectionRow>
@@ -135,7 +163,6 @@ export default function TeamPage(): JSX.Element {
                   </div>
                 </div>
                 <Button
-                  size="sm"
                   variant="outline"
                   disabled={cancelInvite.isPending}
                   onClick={() => cancelInvite.mutate(i.id)}
@@ -152,7 +179,7 @@ export default function TeamPage(): JSX.Element {
       {removing && (
         <ConfirmDialog
           title={`Remove ${removing.name}?`}
-          description="They can no longer open this workspace. Their messages, notes and chats stay."
+          description="They can no longer open this workspace. Their messages and notes stay. Their chats become unassigned."
           action={`Remove ${removing.name}`}
           pending={remove.isPending}
           onConfirm={() => remove.mutate(removing)}

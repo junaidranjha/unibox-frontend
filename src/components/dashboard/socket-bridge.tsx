@@ -15,11 +15,11 @@ export function SocketBridge(): null {
   useSendGuard();
   useIgnoreStrayDrops();
   const pathname = usePathname();
-  const unread = useCounts()?.unread ?? 0;
+  const waiting = useCounts()?.attention ?? 0;
 
   useEffect(() => {
-    document.title = unread > 0 ? `(${unread}) Unibox` : 'Unibox';
-  }, [unread, pathname]); // Next resets the title on navigation
+    document.title = waiting > 0 ? `(${waiting}) Unibox` : 'Unibox';
+  }, [waiting, pathname]); // Next resets the title on navigation
 
   useEffect(() => {
     const onFocus = (): void => void refreshRole();

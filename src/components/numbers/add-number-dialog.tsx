@@ -65,7 +65,7 @@ function MetaDetails({ onClose }: { onClose: () => void }): JSX.Element {
   });
 
   return (
-    <form className="space-y-2" onSubmit={form.handleSubmit((v) => connect.mutate(v))}>
+    <form className="space-y-3" onSubmit={form.handleSubmit((v) => connect.mutate(v))}>
       <Field
         id="displayName"
         label="Name for your team"
