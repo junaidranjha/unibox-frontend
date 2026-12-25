@@ -47,7 +47,7 @@ function Confirm({ conversation, to }: HandOver): JSX.Element {
     useInboxStore((s) => !!s.files[id]) && 'file',
   ].filter((what) => what !== false);
   const sending = useInboxStore((s) => s.outbox.some((m) => m.conversationId === id && !m.error));
-  const focusNext = useRef<HTMLElement>();
+  const focusNext = useRef<HTMLElement>(undefined);
 
   const give = useMutation({
     mutationFn: () => (to ? conversationsApi.assign(id, to.userId) : conversationsApi.unassign(id)),
