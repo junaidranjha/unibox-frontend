@@ -31,6 +31,7 @@ import {
   mentionQuery,
 } from './mention-list';
 import { SavedRepliesMenu } from './saved-replies';
+import { APP_NAME } from '@/lib/brand';
 
 const MAX_TEXT = 4096;
 const MAX_CAPTION = 1024;
@@ -140,7 +141,7 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
       }
       // No answer: it may have been saved all the same.
       refetchLatest(qc, ['notes', conversationId]);
-      toast.error('No answer from Unibox. Check that the note is not in the chat before adding it again.');
+      toast.error(`No answer from ${APP_NAME}. Check that the note is not in the chat before adding it again.`);
     },
   });
 

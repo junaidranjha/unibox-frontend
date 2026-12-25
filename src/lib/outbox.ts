@@ -5,6 +5,7 @@ import { conversationsApi } from './api/endpoints';
 import { apiErrorMessage, apiErrorStatus, SERVER_PROBLEM } from './api/errors';
 import { messagesKey, withLiveMessage, type LoadedMessages } from './api/messages';
 import { useInboxStore, type OutgoingMessage } from './stores/inbox.store';
+import { APP_NAME } from '@/lib/brand';
 
 /** The last send per conversation, so messages leave in the order they were written. */
 const queues = new Map<string, Promise<void>>();
@@ -55,7 +56,7 @@ async function post(qc: QueryClient, message: OutgoingMessage, queuedAt: number)
     putMessage(qc, sent);
   } catch (err) {
     if (!waiting()) return;
-    const error = apiErrorMessage(err, 'No connection to Unibox.', SERVER_PROBLEM);
+    const error = apiErrorMessage(err, `No connection to ${APP_NAME}.`, SERVER_PROBLEM);
     fail(message, error, isRefused(err, error));
   }
 }
@@ -90,7 +91,7 @@ export function resumeOutbox(qc: QueryClient): void {
   for (const m of useInboxStore.getState().outbox) {
     if (m.error) continue;
     if (Date.now() - new Date(m.createdAt).getTime() < 2 * 60_000) deliver(qc, m);
-    else useInboxStore.getState().putOutgoing({ ...m, error: 'Unibox was closed before it left.' });
+    else useInboxStore.getState().putOutgoing({ ...m, error: `${APP_NAME} was closed before it left.` });
   }
 }
 

@@ -5,6 +5,7 @@ import { Trash2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { DeleteDataDialog } from '@/components/settings/delete-data-dialog';
 import { PageBody, Section, SectionRow } from '@/components/dashboard/section';
 import { Topbar } from '@/components/dashboard/topbar';
 import { isManager } from '@/components/inbox/conversation-menu';
@@ -15,7 +16,7 @@ import { labelsApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, loadProblem } from '@/lib/api/errors';
 import { ROLE_NAMES } from '@/lib/format';
 import { useAuthStore } from '@/lib/stores/auth.store';
-import type { Label } from '@/types/api';
+import type { Label, SessionUser } from '@/types/api';
 
 const THEMES = [
   ['system', 'Same as computer'],
@@ -64,7 +65,31 @@ export default function SettingsPage(): JSX.Element {
           </SectionRow>
         </Section>
         <Labels canDelete={isManager(user)} />
+        {user && <DeleteData user={user} />}
       </PageBody>
+    </>
+  );
+}
+
+/** The owner deletes the workspace, because it cannot go on without one. Everybody else, their account. */
+function DeleteData({ user }: { user: SessionUser }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const owner = user.role === 'OWNER';
+  return (
+    <>
+      <Section title={owner ? 'Delete workspace' : 'Delete your account'}>
+        <SectionRow className="flex-wrap justify-between gap-y-2.5">
+          <span className="soft min-w-0 flex-1 basis-72 text-pretty">
+            {owner
+              ? 'Permanently deletes every number, chat and file, for your whole team.'
+              : 'You leave the workspace and can no longer sign in. The chats stay with your team.'}
+          </span>
+          <Button variant="outline" className="text-destructive" onClick={() => setOpen(true)}>
+            {owner ? 'Delete workspace…' : 'Delete account…'}
+          </Button>
+        </SectionRow>
+      </Section>
+      {open && <DeleteDataDialog user={user} onClose={() => setOpen(false)} />}
     </>
   );
 }

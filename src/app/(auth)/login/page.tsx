@@ -1,7 +1,7 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
@@ -9,13 +9,22 @@ import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
-import { authApi } from '@/lib/api/endpoints';
+import { authApi, configApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, apiErrorStatus, SERVER_PROBLEM } from '@/lib/api/errors';
-import { email } from '@/lib/forms';
+import { email, rememberedEmail, rememberEmail } from '@/lib/forms';
+import { useFocusOnMount } from '@/lib/hooks/use-focus-on-mount';
 import { useAuthStore } from '@/lib/stores/auth.store';
+import { APP_NAME } from '@/lib/brand';
 
 const schema = z.object({ email, password: z.string().min(1, 'Enter your password') });
 type FormValues = z.infer<typeof schema>;
+
+const WHY_HERE = {
+  expired: 'You were signed out. Sign in again to continue.',
+  'workspace-deleted': 'Your workspace was deleted.',
+  'account-deleted': 'Your account was deleted.',
+  'signed-out': null,
+};
 
 /** The page someone wanted before signing in. Only our own pages: anyone can make a link. */
 function wantedPage(): string {
@@ -26,7 +35,11 @@ function wantedPage(): string {
 export default function LoginPage(): JSX.Element {
   const router = useRouter();
   const { setSession, ended } = useAuthStore();
-  const form = useForm<FormValues>({ resolver: zodResolver(schema) });
+  const { data: config } = useQuery({ queryKey: ['public-config'], queryFn: configApi.get });
+  const form = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: { email: rememberedEmail() },
+  });
   const { errors } = form.formState;
 
   const login = useMutation({
@@ -36,18 +49,21 @@ export default function LoginPage(): JSX.Element {
       router.replace(wantedPage());
     },
   });
+  const message = useFocusOnMount<HTMLDivElement>(
+    ended === 'workspace-deleted' || ended === 'account-deleted',
+  );
   const problem =
     login.error &&
     (apiErrorStatus(login.error) === 401
       ? 'That email or password is not right.'
-      : apiErrorMessage(login.error, 'Unibox cannot be reached. Check your internet connection.', SERVER_PROBLEM));
+      : apiErrorMessage(login.error, `${APP_NAME} cannot be reached. Check your internet connection.`, SERVER_PROBLEM));
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Sign in</CardTitle>
-        <CardDescription>
-          {ended === 'expired' ? 'You were signed out. Sign in again to continue.' : 'Open your team inbox'}
+        <CardDescription ref={message} tabIndex={-1} className="outline-none">
+          {(ended && WHY_HERE[ended]) ?? 'Open your team inbox'}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -68,6 +84,18 @@ export default function LoginPage(): JSX.Element {
             error={errors.password?.message}
             {...form.register('password')}
           />
+          {/* Shown at once: waiting for the answer would move the button below while people reach for it. */}
+          {config?.passwordReset?.enabled !== false && (
+            <p className="text-right text-sm">
+              <Link
+                className="text-primary underline underline-offset-4"
+                href="/forgot-password"
+                onClick={() => rememberEmail(form.getValues('email'))}
+              >
+                Forgot password?
+              </Link>
+            </p>
+          )}
           {problem && (
             <p role="alert" className="text-sm text-destructive">
               {problem}

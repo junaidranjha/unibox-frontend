@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import { useInboxStore } from './stores/inbox.store';
+import { APP_NAME } from '@/lib/brand';
 
 /** What the server accepts, so people hear at once when a file cannot be sent. Keep in step with
  *  unibox-backend/src/messages/outgoing-file.ts, which decides. */
@@ -45,14 +46,14 @@ function fileProblem(file: File): string | null {
   // Recordings can say more than their type, as in "audio/ogg; codecs=opus".
   const type = file.type.split(';')[0]!.trim().toLowerCase();
   if (type.startsWith('image/')) {
-    if (!PHOTOS.includes(type)) return 'Unibox can send photos as JPG or PNG only.';
+    if (!PHOTOS.includes(type)) return `${APP_NAME} can send photos as JPG or PNG only.`;
     if (file.size > MAX_PHOTO) return 'That photo is too large. The limit is 5 MB.';
   }
   // With no type at all, the server decides.
   else if (type && !MEDIA.includes(type) && !DOCUMENTS.includes(type)) {
     return type.startsWith('audio/')
-      ? 'Unibox cannot send this kind of audio. Use MP3, M4A, AAC, AMR or OGG.'
-      : 'Unibox cannot send this kind of file. Use a JPG or PNG photo, MP4 video, audio, PDF, text or Office file.';
+      ? `${APP_NAME} cannot send this kind of audio. Use MP3, M4A, AAC, AMR or OGG.`
+      : `${APP_NAME} cannot send this kind of file. Use a JPG or PNG photo, MP4 video, audio, PDF, text or Office file.`;
   }
   if (file.size > MAX_FILE) return 'That file is too large. The limit is 16 MB.';
   return null;

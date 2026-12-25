@@ -1,6 +1,7 @@
 import axios from 'axios';
+import { APP_NAME } from '@/lib/brand';
 
-export const SERVER_PROBLEM = 'Unibox had a problem. Try again in a moment.';
+export const SERVER_PROBLEM = `${APP_NAME} had a problem. Try again in a moment.`;
 
 export function apiErrorStatus(err: unknown): number | undefined {
   return axios.isAxiosError(err) ? err.response?.status : undefined;
