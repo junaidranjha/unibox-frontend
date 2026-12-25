@@ -47,7 +47,7 @@ export function Providers({ children }: { children: React.ReactNode }): JSX.Elem
       <QueryClientProvider client={client}>
         {children}
         <Toaster richColors position="top-right" />
-        {process.env.NODE_ENV === 'development' && <ReactQueryDevtools initialIsOpen={false} />}
+        {process.env.NODE_ENV === 'development' && <ReactQueryDevtools initialIsOpen={false} buttonPosition="top-left" />}
       </QueryClientProvider>
     </ThemeProvider>
   );
