@@ -1,6 +1,6 @@
-# Unibox Frontend
+# ingeniousTrio Frontend
 
-Next.js 14 App Router dashboard for the Unibox WhatsApp Business inbox. Pairs with
+Next.js 14 App Router dashboard for the ingeniousTrio WhatsApp Business inbox. Pairs with
 [`../unibox-backend`](../unibox-backend).
 
 ## Stack

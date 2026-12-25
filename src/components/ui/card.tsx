@@ -1,4 +1,7 @@
+'use client';
+
 import { forwardRef } from 'react';
+import { useFocusOnMount } from '@/lib/hooks/use-focus-on-mount';
 import { cn } from '@/lib/utils';
 
 export const Card = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
@@ -29,6 +32,26 @@ export const CardTitle = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDiv
   ),
 );
 CardTitle.displayName = 'CardTitle';
+
+/** The title and message of a step that replaces a form. Takes the focus, so it is read out. */
+export function StepHeader({ title, children }: { title: string; children: React.ReactNode }): JSX.Element {
+  const ref = useFocusOnMount<HTMLDivElement>();
+  return (
+    <CardHeader>
+      <CardTitle
+        ref={ref}
+        role="heading"
+        aria-level={2}
+        tabIndex={-1}
+        aria-describedby="step-message"
+        className="outline-none"
+      >
+        {title}
+      </CardTitle>
+      <CardDescription id="step-message">{children}</CardDescription>
+    </CardHeader>
+  );
+}
 
 export const CardDescription = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (

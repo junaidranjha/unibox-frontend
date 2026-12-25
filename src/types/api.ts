@@ -220,7 +220,7 @@ export interface Message {
   /** Made up by the client that sent it; see lib/outbox.ts. */
   clientId?: string | null;
   sentByUserId?: string | null;
-  /** Null when it was sent outside Unibox, for example from the phone. */
+  /** Null when it was sent outside ingeniousTrio, for example from the phone. */
   senderName?: string | null;
   createdAt: string;
 }

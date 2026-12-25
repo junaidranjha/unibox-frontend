@@ -34,11 +34,16 @@ export interface PublicConfig {
   unofficial: {
     enabled: boolean;
   };
+  passwordReset: {
+    enabled: boolean;
+  };
 }
 
 /** Connecting waits for WhatsApp, and files take long on a slow line. */
 const SLOW = { timeout: 90_000 };
 const UPLOAD = { timeout: 5 * 60_000 };
+/** A large workspace has a lot to delete. */
+const DELETE = { timeout: 3 * 60_000 };
 
 export const configApi = {
   get: () => api.get<PublicConfig>('/config').then((r) => r.data),
@@ -53,6 +58,12 @@ export const authApi = {
     api.post<InvitePreview>('/auth/invite-preview', { token }).then((r) => r.data),
   acceptInvite: (body: { token: string; password: string; name: string }) =>
     api.post<AuthResponse>('/auth/accept-invite', body).then((r) => r.data),
+  forgotPassword: (email: string) =>
+    api.post<void>('/auth/forgot-password', { email }).then((r) => r.data),
+  previewReset: (token: string) =>
+    api.post<{ email: string }>('/auth/reset-preview', { token }).then((r) => r.data),
+  resetPassword: (body: { token: string; password: string }) =>
+    api.post<void>('/auth/reset-password', body).then((r) => r.data),
   /** Takes the token because the local session is already cleared when this is sent. */
   logout: (accessToken: string) =>
     api
@@ -62,6 +73,12 @@ export const authApi = {
 
 export const meApi = {
   me: () => api.get<Member>('/me').then((r) => r.data),
+  delete: (password: string) => api.post<void>('/me/delete', { password }, DELETE).then((r) => r.data),
+};
+
+export const workspaceApi = {
+  delete: (password: string) =>
+    api.post<void>('/organization/delete', { password }, DELETE).then((r) => r.data),
 };
 
 export const membersApi = {

@@ -13,7 +13,9 @@ import { Field } from '@/components/ui/field';
 import { authApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, SERVER_PROBLEM } from '@/lib/api/errors';
 import { email, newPassword, required } from '@/lib/forms';
+import { useSubmitOnce } from '@/lib/hooks/use-submit-once';
 import { useAuthStore } from '@/lib/stores/auth.store';
+import { APP_NAME } from '@/lib/brand';
 
 const schema = z.object({
   name: required('Enter your name'),
@@ -37,6 +39,7 @@ export default function SignupPage(): JSX.Element {
       router.replace('/inbox');
     },
   });
+  const submit = useSubmitOnce(signup);
 
   return (
     <Card>
@@ -45,7 +48,7 @@ export default function SignupPage(): JSX.Element {
         <CardDescription>You will be its owner and can invite your team.</CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="space-y-3" noValidate onSubmit={form.handleSubmit((v) => signup.mutate(v))}>
+        <form className="space-y-3" noValidate onSubmit={form.handleSubmit(submit)}>
           <Field
             id="name"
             label="Your name"
@@ -79,7 +82,7 @@ export default function SignupPage(): JSX.Element {
           />
           {signup.error && (
             <p role="alert" className="text-sm text-destructive">
-              {apiErrorMessage(signup.error, 'Unibox cannot be reached. Check your internet connection.', SERVER_PROBLEM)}
+              {apiErrorMessage(signup.error, `${APP_NAME} cannot be reached. Check your internet connection.`, SERVER_PROBLEM)}
             </p>
           )}
           <Button type="submit" size="lg" className="w-full" disabled={signup.isPending}>

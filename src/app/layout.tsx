@@ -4,15 +4,16 @@ import { Providers } from './providers';
 import './globals.css';
 import '@/styles/app.css';
 import '@/styles/utilities.css';
+import { APP_NAME } from '@/lib/brand';
 
 // Not preloaded: Macs and iPhones use their own font and never need it.
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap', preload: false });
 
 export const metadata: Metadata = {
-  title: 'Unibox',
+  title: APP_NAME,
   description: 'One inbox for all your WhatsApp numbers, for you and your team.',
-  applicationName: 'Unibox',
-  appleWebApp: { capable: true, title: 'Unibox' },
+  applicationName: APP_NAME,
+  appleWebApp: { capable: true, title: APP_NAME },
 };
 
 export const viewport: Viewport = {

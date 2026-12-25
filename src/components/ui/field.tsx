@@ -14,7 +14,7 @@ export const Field = forwardRef<HTMLInputElement, Props>(({ id, label, error, hi
   <div className="space-y-1.5">
     <Label htmlFor={id}>{label}</Label>
     <Input id={id} ref={ref} aria-invalid={!!error} aria-describedby={`${id}-help`} {...props} />
-    <p id={`${id}-help`} className={error ? 'text-xs text-destructive' : 'soft text-xs'}>
+    <p id={`${id}-help`} aria-live="polite" className={error ? 'text-xs text-destructive' : 'soft text-xs'}>
       {error ?? hint}
     </p>
   </div>

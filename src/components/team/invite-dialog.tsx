@@ -24,6 +24,7 @@ import { invitesApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { email } from '@/lib/forms';
 import type { CreatedInvite } from '@/types/api';
+import { APP_NAME } from '@/lib/brand';
 
 const schema = z.object({ email, role: z.enum(['ADMIN', 'AGENT']) });
 type FormValues = z.infer<typeof schema>;
@@ -51,7 +52,7 @@ export function InviteDialog({ open, onOpenChange }: Props): JSX.Element {
           <DialogTitle>{created ? 'Send them this link' : 'Invite someone'}</DialogTitle>
           <DialogDescription>
             {created
-              ? `Unibox does not send it for you. Only ${created.email} can use it, until ${new Date(created.expiresAt).toLocaleDateString()}.`
+              ? `${APP_NAME} does not send it for you. Only ${created.email} can use it, until ${new Date(created.expiresAt).toLocaleDateString()}.`
               : 'You get a link to send to them.'}
           </DialogDescription>
         </DialogHeader>

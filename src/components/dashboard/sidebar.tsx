@@ -19,6 +19,7 @@ import { useInboxStore } from '@/lib/stores/inbox.store';
 import { SIDEBAR_OVERLAY, useUiStore } from '@/lib/stores/ui.store';
 import { cn, formatPhone } from '@/lib/utils';
 import type { WhatsAppNumber } from '@/types/api';
+import { APP_NAME } from '@/lib/brand';
 
 const nav = [
   { href: '/inbox', label: 'Inbox', icon: Inbox },
@@ -62,7 +63,7 @@ export function Sidebar(): JSX.Element | null {
       <aside className="sidebar" aria-label="Main">
         <div className="toolbar">
           <div className="flex flex-1 items-center gap-2 pl-1.5 text-sm font-bold">
-            <LogoMark /> Unibox
+            <LogoMark /> {APP_NAME}
           </div>
           <IconButton label="Hide sidebar" onClick={() => toggle('sidebar')}>
             <PanelLeft className="h-4 w-4" />

@@ -1,10 +1,11 @@
 import type { MetadataRoute } from 'next';
+import { APP_NAME } from '@/lib/brand';
 
-/** Lets people install Unibox as an app with its own window. */
+/** Lets people install ingeniousTrio as an app with its own window. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Unibox',
-    short_name: 'Unibox',
+    name: APP_NAME,
+    short_name: APP_NAME,
     description: 'One inbox for all your WhatsApp numbers',
     start_url: '/inbox',
     display: 'standalone',

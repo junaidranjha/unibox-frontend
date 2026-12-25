@@ -14,8 +14,10 @@ import { Field } from '@/components/ui/field';
 import { authApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, apiErrorStatus, loadProblem, SERVER_PROBLEM } from '@/lib/api/errors';
 import { newPassword, required } from '@/lib/forms';
+import { useSubmitOnce } from '@/lib/hooks/use-submit-once';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import type { InvitePreview } from '@/types/api';
+import { APP_NAME } from '@/lib/brand';
 
 export default function AcceptInvitePage(): JSX.Element {
   // useSearchParams needs a Suspense boundary for the production build.
@@ -91,6 +93,7 @@ function Join({ token, invite }: { token: string; invite: InvitePreview }): JSX.
       router.replace('/inbox');
     },
   });
+  const submit = useSubmitOnce(join);
 
   return (
     <Card>
@@ -99,12 +102,12 @@ function Join({ token, invite }: { token: string; invite: InvitePreview }): JSX.
         <CardDescription>
           {invite.invitedByName} invited <b className="font-semibold">{invite.email}</b>.{' '}
           {hasAccount
-            ? 'You already have a Unibox account with this email. Enter its password.'
+            ? `You already have an ${APP_NAME} account with this email. Enter its password.`
             : 'Choose a password to sign in with.'}
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="space-y-3" noValidate onSubmit={form.handleSubmit((v) => join.mutate(v))}>
+        <form className="space-y-3" noValidate onSubmit={form.handleSubmit(submit)}>
           {/* So that password managers save the right account. */}
           <input type="email" autoComplete="username" value={invite.email} readOnly hidden />
           {!hasAccount && (
@@ -127,7 +130,7 @@ function Join({ token, invite }: { token: string; invite: InvitePreview }): JSX.
           />
           {join.error && (
             <p role="alert" className="text-sm text-destructive">
-              {apiErrorMessage(join.error, 'Unibox cannot be reached. Check your internet connection.', SERVER_PROBLEM)}
+              {apiErrorMessage(join.error, `${APP_NAME} cannot be reached. Check your internet connection.`, SERVER_PROBLEM)}
             </p>
           )}
           <Button type="submit" size="lg" className="w-full" disabled={join.isPending}>

@@ -17,6 +17,8 @@ import { Label } from '@/components/ui/label';
 import { refetchLatest } from '@/lib/api/cache';
 import { numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
+import { isSameName } from '@/lib/forms';
+import { useSubmitOnce } from '@/lib/hooks/use-submit-once';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { numberLabel } from '@/lib/utils';
 import type { Conversation, WhatsAppNumber } from '@/types/api';
@@ -30,7 +32,7 @@ export function RemoveNumberDialog({ number, onClose }: Props): JSX.Element {
   const qc = useQueryClient();
   const [typed, setTyped] = useState('');
   const phrase = number.displayName.trim() || number.displayPhone;
-  const confirmed = typed.trim() === phrase;
+  const confirmed = isSameName(typed, phrase);
 
   const remove = useMutation({
     mutationFn: () => numbersApi.remove(number.id),
@@ -48,21 +50,24 @@ export function RemoveNumberDialog({ number, onClose }: Props): JSX.Element {
     onError: (err) => toast.error(apiErrorMessage(err, 'The number was not deleted. Try again.')),
   });
 
+  const submit = useSubmitOnce(remove);
+
   return (
     <Dialog open onOpenChange={(o) => !o && !remove.isPending && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Delete {number.displayName}?</DialogTitle>
           <DialogDescription>
-            This permanently deletes {numberLabel(number)} and every chat and message on it, for your
-            whole team. It cannot be undone.
+            This permanently deletes {numberLabel(number)} with every chat, message and file on it, for
+            your whole team. Customers who only wrote to this number are deleted too. It cannot be
+            undone.
           </DialogDescription>
         </DialogHeader>
         <form
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (confirmed && !remove.isPending) remove.mutate();
+            if (confirmed) submit();
           }}
         >
           <div className="space-y-1">
@@ -72,6 +77,7 @@ export function RemoveNumberDialog({ number, onClose }: Props): JSX.Element {
             <Input
               id="confirm-name"
               autoComplete="off"
+              readOnly={remove.isPending}
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
             />

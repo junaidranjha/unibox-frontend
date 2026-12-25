@@ -8,6 +8,7 @@ import { useSendGuard } from '@/lib/hooks/use-send-guard';
 import { useSocket } from '@/lib/hooks/use-socket';
 import { refreshRole } from '@/lib/api/client';
 import { undoLast } from '@/lib/undo';
+import { APP_NAME } from '@/lib/brand';
 
 /** Things that run on every screen while someone is signed in. */
 export function SocketBridge(): null {
@@ -18,7 +19,7 @@ export function SocketBridge(): null {
   const waiting = useCounts()?.attention ?? 0;
 
   useEffect(() => {
-    document.title = waiting > 0 ? `(${waiting}) Unibox` : 'Unibox';
+    document.title = waiting > 0 ? `(${waiting}) ${APP_NAME}` : APP_NAME;
   }, [waiting, pathname]); // Next resets the title on navigation
 
   useEffect(() => {

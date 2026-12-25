@@ -4,14 +4,16 @@ import { create } from 'zustand';
 import type { AuthTokens, SessionUser } from '@/types/api';
 import { tokenStore } from '@/lib/api/tokens';
 
+type Ending = 'signed-out' | 'expired' | 'workspace-deleted' | 'account-deleted';
+
 interface AuthState {
   user: SessionUser | null;
   hydrated: boolean;
-  /** Why nobody is signed in. Only an ended session needs explaining. */
-  ended: 'signed-out' | 'expired' | null;
+  /** Why nobody is signed in. The sign-in page explains all but the first. */
+  ended: Ending | null;
   setSession: (user: SessionUser, tokens: AuthTokens) => void;
   setUser: (user: SessionUser) => void;
-  clear: (why?: 'signed-out' | 'expired') => void;
+  clear: (why?: Ending) => void;
   hydrate: () => void;
 }
 
@@ -30,8 +32,10 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   clear: (why = 'signed-out') => {
     tokenStore.clear();
-    // The first reason counts: requests that fail after signing out also end up here.
-    set((s) => ({ user: null, hydrated: true, ended: s.user ? why : s.ended }));
+    // The first reason counts, because requests that fail after signing out also end up here. But
+    // deleting ends the session on the server, which can reach us before the answer does.
+    const certain = why === 'workspace-deleted' || why === 'account-deleted';
+    set((s) => ({ user: null, hydrated: true, ended: s.user || certain ? why : s.ended }));
   },
   hydrate: () => {
     const user = tokenStore.getUser();
