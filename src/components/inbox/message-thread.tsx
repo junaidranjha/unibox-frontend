@@ -29,10 +29,11 @@ import { buildTimeline } from '@/lib/timeline';
 import { attachFile } from '@/lib/upload';
 import { formatPhone } from '@/lib/utils';
 import { givenToast } from '@/lib/undo';
+import { isColleaguesMark } from '@/lib/unread';
 import type { Conversation, ConversationAssignmentInfo } from '@/types/api';
 import { AssignmentControl } from './assignment-control';
 import { Composer, focusChat } from './composer';
-import { isManager } from './conversation-menu';
+import { isManager, OpenChatMenu } from './conversation-menu';
 import { DetailsPanel } from './details-panel';
 import { CallEvent, MessageBubble, TeamNote } from './message-bubble';
 
@@ -56,7 +57,7 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
     queryFn: () => conversationsApi.related(conversationId),
     staleTime: 60_000,
   });
-  useMarkRead(conv.data);
+  useMarkRead(conv.data, conv.isFetchedAfterMount);
   const drop = useFileDrop((files) => {
     if (conv.data?.status === 'RESOLVED') toast.message('Reopen this chat to send a file.');
     else attachFile(conversationId, files);
@@ -108,8 +109,8 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
   );
 }
 
-/** Clear "unread" for the team, and what is new to this person, while this person is really looking at the chat. */
-function useMarkRead(conversation: Conversation | undefined): void {
+/** Clear "unread" for the team, and this person's own mark and what is new to them, while this person is really looking at the chat. */
+function useMarkRead(conversation: Conversation | undefined, isFresh: boolean): void {
   const qc = useQueryClient();
   const mentioned = useCounts()?.mentions.includes(conversation?.id ?? '') ?? false;
   const [looking, setLooking] = useState(true);
@@ -118,6 +119,10 @@ function useMarkRead(conversation: Conversation | undefined): void {
   const viewerId = useAuthStore((s) => s.user?.id);
   const assignment = conversation?.assignment;
   const isNew = !!assignment?.isNew && assignment.userId === viewerId;
+  // Opening the chat, or coming back to it, clears one's own mark. One that appears while they look at the
+  // chat was set in another window, and stays.
+  const clearsMark = useRef(true);
+  const isMarked = !!conversation?.unreadMark && !isColleaguesMark(conversation, viewerId);
 
   useEffect(() => {
     const check = (): void => setLooking(document.visibilityState === 'visible' && document.hasFocus());
@@ -132,13 +137,20 @@ function useMarkRead(conversation: Conversation | undefined): void {
   }, []);
 
   useEffect(() => {
-    if (!id || !looking || (unread === 0 && !mentioned && !isNew)) return;
+    if (!looking) clearsMark.current = true;
+    else if (id && isFresh && !isMarked) clearsMark.current = false;
+  }, [id, looking, isFresh, isMarked]);
+
+  useEffect(() => {
+    const unmarks = isMarked && clearsMark.current;
+    if (!id || !looking || (unread === 0 && !mentioned && !isNew && !unmarks)) return;
     toast.dismiss(givenToast(id));
     conversationsApi
       .markRead(id)
       .then(() =>
         patchConversation(qc, id, {
           unreadCount: 0,
+          ...(isMarked && { unreadMark: null }),
           ...(isNew && { assignment: { ...assignment, isNew: false } }),
         }),
       )
@@ -146,7 +158,7 @@ function useMarkRead(conversation: Conversation | undefined): void {
       .finally(() => refetchLists(qc));
     // `assignment` only matters while `isNew`, and then changes with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, looking, unread, mentioned, isNew, qc]);
+  }, [id, looking, unread, mentioned, isNew, isMarked, qc]);
 }
 
 function Toolbar({
@@ -203,8 +215,10 @@ function Toolbar({
         {resolved ? <RotateCcw /> : <Check />}
         <span className="phone-hidden">{resolved ? 'Reopen' : 'Resolve'}</span>
       </button>
+      <OpenChatMenu conversation={conversation} />
       <IconButton
         label="Customer details"
+        className="phone-hidden"
         data-toggles="details"
         aria-pressed={details}
         onClick={() => toggle('details')}

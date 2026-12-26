@@ -233,6 +233,9 @@ export const conversationsApi = {
   retry: (id: string, messageId: string) =>
     api.post<Message>(`/conversations/${id}/messages/${messageId}/retry`, undefined, UPLOAD).then((r) => r.data),
   markRead: (id: string) => api.post<void>(`/conversations/${id}/read`).then((r) => r.data),
+  /** `count` is 0 to mark the messages as read, or what it was before to undo that. */
+  updateUnread: (id: string, body: { marked: boolean; count?: number }) =>
+    api.put<Conversation>(`/conversations/${id}/unread`, body).then((r) => r.data),
   updateStatus: (id: string, status: ConversationStatus) =>
     api.patch<Conversation>(`/conversations/${id}/status`, { status }).then((r) => r.data),
   assign: (id: string, userId?: string) =>

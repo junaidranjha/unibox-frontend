@@ -5,6 +5,7 @@ import { colorOf, NumberTag } from '@/components/ui/number-mark';
 import { PersonAvatar } from '@/components/ui/person-avatar';
 import { contactName, firstName, listTime, previewLine, waitTime } from '@/lib/format';
 import { laterHint, leftShort, timeLeft } from '@/lib/reply-time';
+import { looksUnread, markWords } from '@/lib/unread';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import type { Conversation, WhatsAppNumber } from '@/types/api';
 
@@ -56,7 +57,7 @@ export const ConversationRow = memo(function ConversationRow({
       className="chat-row"
       data-conversation={c.id}
       data-color={colorOf(number)}
-      data-unread={c.unreadCount > 0 ? '' : undefined}
+      data-unread={looksUnread(c) ? '' : undefined}
       data-menu={menuOpen ? '' : undefined}
       aria-current={open || undefined}
       tabIndex={tabStop ? 0 : -1}
@@ -90,6 +91,9 @@ export const ConversationRow = memo(function ConversationRow({
             <span className="count-badge" aria-label={`${c.unreadCount} unread`}>
               {c.unreadCount > 99 ? '99+' : c.unreadCount}
             </span>
+          )}
+          {c.unreadCount === 0 && c.unreadMark && (
+            <span className="unread-dot" role="img" title={markWords(c, viewerId)} aria-label={markWords(c, viewerId)} />
           )}
         </span>
         <span className="line mt-[3px] text-xs">

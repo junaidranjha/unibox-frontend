@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { Ellipsis } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,10 +10,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { IconButton } from '@/components/ui/icon-button';
 import { membersApi } from '@/lib/api/endpoints';
 import { useConversationActions } from '@/lib/hooks/use-conversation-actions';
+import { useMedia } from '@/lib/hooks/use-media';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
+import { ONE_COLUMN, useUiStore } from '@/lib/stores/ui.store';
+import { isColleaguesMark, looksUnread, markWords } from '@/lib/unread';
 import type { Conversation, Member, SessionUser } from '@/types/api';
 
 export const isManager = (user: SessionUser | null): boolean =>
@@ -152,7 +157,39 @@ export function AssigneeItems({
   );
 }
 
-/** The menu of a chat in the list, opened by right-click or the keyboard's menu key. */
+function UnreadItem({ conversation }: { conversation: Conversation }): JSX.Element {
+  const viewerId = useAuthStore((s) => s.user?.id);
+  const { markRead, markUnread } = useConversationActions();
+  if (isColleaguesMark(conversation, viewerId)) {
+    return <DropdownMenuItem disabled>{markWords(conversation, viewerId)}</DropdownMenuItem>;
+  }
+  return looksUnread(conversation) ? (
+    <DropdownMenuItem onSelect={() => markRead(conversation)}>Mark as read</DropdownMenuItem>
+  ) : (
+    <DropdownMenuItem onSelect={() => markUnread(conversation)}>Mark as unread</DropdownMenuItem>
+  );
+}
+
+/** "…" above an open chat. On a phone it also opens the details, which have their own button elsewhere. */
+export function OpenChatMenu({ conversation }: { conversation: Conversation }): JSX.Element {
+  const isPhone = useMedia(ONE_COLUMN);
+  const toggle = useUiStore((s) => s.toggle);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <IconButton label="More" data-toggles={isPhone ? 'details' : undefined}>
+          <Ellipsis className="h-4 w-4" />
+        </IconButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <UnreadItem conversation={conversation} />
+        {isPhone && <DropdownMenuItem onSelect={() => toggle('details')}>Customer details</DropdownMenuItem>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** The menu of a chat in the list, opened by right-click, press and hold, or the keyboard's menu key. */
 export function ConversationMenu({
   conversation,
   at,
@@ -179,6 +216,7 @@ export function ConversationMenu({
             ?.focus();
         }}
       >
+        <UnreadItem conversation={conversation} />
         <DropdownMenuItem onSelect={() => setStatus(conversation, resolved ? 'OPEN' : 'RESOLVED')}>
           {resolved ? 'Reopen chat' : 'Resolve chat'}
         </DropdownMenuItem>

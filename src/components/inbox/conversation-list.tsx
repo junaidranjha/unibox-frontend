@@ -12,6 +12,7 @@ import { conversationsApi } from '@/lib/api/endpoints';
 import { loadProblem } from '@/lib/api/errors';
 import { plural } from '@/lib/format';
 import { useCounts, useNumbers } from '@/lib/hooks/use-inbox-data';
+import { useLongPress } from '@/lib/hooks/use-long-press';
 import { useNow } from '@/lib/hooks/use-now';
 import { numberName } from '@/lib/number-name';
 import { useAuthStore } from '@/lib/stores/auth.store';
@@ -169,10 +170,16 @@ export function ConversationList(): JSX.Element {
     rows[next]?.focus();
   }
 
+  const { wasPressed, ...press } = useLongPress((target, at) => {
+    const id = rowId(target);
+    if (id) setMenu({ id, ...at });
+  });
+
   function onContextMenu(e: React.MouseEvent): void {
     const id = rowId(e.target);
     if (!id) return;
     e.preventDefault();
+    if (wasPressed()) return; // and has its menu already
     const row = (e.target as HTMLElement).closest('[data-conversation]')!.getBoundingClientRect();
     // From the keyboard there is no pointer position.
     setMenu({ id, x: e.clientX || row.left + 40, y: e.clientY || row.top + 40 });
@@ -288,6 +295,7 @@ export function ConversationList(): JSX.Element {
           if (id) setFocusedId(id);
         }}
         onContextMenu={onContextMenu}
+        {...press}
       >
         {list.isPending && <LoadingRows />}
         {list.isError && !list.data && (

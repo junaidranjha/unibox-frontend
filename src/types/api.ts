@@ -332,6 +332,11 @@ export interface Conversation {
   /** Only present when it is newer than the last message. */
   lastNote?: LastNote | null;
   unreadCount: number;
+  /**
+   * Somebody marked the chat as unread. Only they clear it by opening the chat; any answer does too. Without
+   * a `userId` they can no longer see the chat, and anybody clears it.
+   */
+  unreadMark?: { userId?: string | null; userName?: string | null } | null;
   /** Since when the customer has been waiting for a reply. */
   waitingSince?: string | null;
   /**
