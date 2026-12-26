@@ -11,9 +11,9 @@ import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
-import { authApi } from '@/lib/api/endpoints';
+import { authApi, configApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, apiErrorStatus, loadProblem, SERVER_PROBLEM } from '@/lib/api/errors';
-import { newPassword, required } from '@/lib/forms';
+import { newPassword, rememberEmail, required } from '@/lib/forms';
 import { useSubmitOnce } from '@/lib/hooks/use-submit-once';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import type { InvitePreview } from '@/types/api';
@@ -72,7 +72,10 @@ function Invitation(): JSX.Element {
 function Join({ token, invite }: { token: string; invite: InvitePreview }): JSX.Element {
   const { hasAccount } = invite;
   const router = useRouter();
-  const setSession = useAuthStore((s) => s.setSession);
+  const { user, setSession } = useAuthStore();
+  const { data: config } = useQuery({ queryKey: ['public-config'], queryFn: configApi.get });
+  // Joining signs them out here, for example on a shared computer.
+  const someoneElse = user && user.email.toLowerCase() !== invite.email.toLowerCase() ? user : null;
   const schema = z.object({
     name: hasAccount ? z.string() : required('Enter your name'),
     password: hasAccount ? z.string().min(1, 'Enter your password') : newPassword,
@@ -98,8 +101,8 @@ function Join({ token, invite }: { token: string; invite: InvitePreview }): JSX.
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Join {invite.organizationName}</CardTitle>
-        <CardDescription>
+        <CardTitle className="break-words leading-tight">Join {invite.organizationName}</CardTitle>
+        <CardDescription className="break-words">
           {invite.invitedByName} invited <b className="font-semibold">{invite.email}</b>.{' '}
           {hasAccount
             ? `You already have an ${APP_NAME} account with this email. Enter its password.`
@@ -128,13 +131,30 @@ function Join({ token, invite }: { token: string; invite: InvitePreview }): JSX.
             error={errors.password?.message}
             {...form.register('password')}
           />
+          {hasAccount && config?.passwordReset?.enabled !== false && (
+            <p className="text-right text-sm">
+              <Link
+                className="text-primary underline underline-offset-4"
+                href="/forgot-password"
+                onClick={() => rememberEmail(invite.email)}
+              >
+                Forgot password?
+              </Link>
+            </p>
+          )}
+          {someoneElse && (
+            <p className="break-words rounded-xl bg-[var(--fill)] p-3.5 text-pretty text-[13px]">
+              <b className="font-semibold">{someoneElse.name}</b> ({someoneElse.email}) is signed in here. If you
+              join, they are signed out in this browser. To avoid that, open the link in another browser.
+            </p>
+          )}
           {join.error && (
             <p role="alert" className="text-sm text-destructive">
               {apiErrorMessage(join.error, `${APP_NAME} cannot be reached. Check your internet connection.`, SERVER_PROBLEM)}
             </p>
           )}
-          <Button type="submit" size="lg" className="w-full" disabled={join.isPending}>
-            {join.isPending ? 'Joining…' : `Join ${invite.organizationName}`}
+          <Button type="submit" size="lg" className="w-full min-w-0" busy={join.isPending}>
+            <span className="cut">{join.isPending ? 'Joining…' : `Join ${invite.organizationName}`}</span>
           </Button>
         </form>
       </CardContent>

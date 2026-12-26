@@ -5,13 +5,12 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
+/** The first letters of two words. A name without any letter or digit gives its first emoji or sign. */
 export function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((n) => n[0]?.toUpperCase() ?? '')
-    .join('');
+  const letters = name.split(/\s+/).flatMap((word) => /[\p{L}\p{N}]\p{M}*/u.exec(word)?.[0] ?? []);
+  if (letters.length > 0) return letters.slice(0, 2).join('').toUpperCase();
+  const [first] = new Intl.Segmenter().segment(name.trim());
+  return first?.segment ?? '';
 }
 
 /** Country codes of one or two digits. All others have three. */

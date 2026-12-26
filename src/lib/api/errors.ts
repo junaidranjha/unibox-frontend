@@ -7,6 +7,11 @@ export function apiErrorStatus(err: unknown): number | undefined {
   return axios.isAxiosError(err) ? err.response?.status : undefined;
 }
 
+/** Only a few answers have one: those the app itself acts on. */
+export function apiErrorCode(err: unknown): string | undefined {
+  return axios.isAxiosError<{ code?: string }>(err) ? err.response?.data?.code : undefined;
+}
+
 /**
  * The backend's own message for a failed request, or `fallback` if it did not send one. A fallback
  * that says what went wrong ("The role was not changed") also serves for a crash of the server; one

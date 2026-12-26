@@ -19,6 +19,9 @@ export type NumberWay = 'phone-app' | 'qr' | 'manual';
 export const phoneAppOn = (config: PublicConfig | undefined): boolean =>
   !!config?.coexistence?.enabled && !!META_CONFIGURATION_ID;
 
+/** Whether a number can be added with typed-in Meta details. Also when the settings did not load. */
+export const metaDetailsOn = (config: PublicConfig | undefined): boolean => config?.metaDetails?.enabled ?? true;
+
 /**
  * Choose how to connect a number. Shown once there is more to choose than a form to fill in.
  *
@@ -42,30 +45,34 @@ export function ConnectNumberDialog({
           <DialogDescription>How do you want to use this number?</DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
-          <Way
-            icon={Smartphone}
-            title="Use it next to WhatsApp Business on your phone"
-            text={`Keep answering in the app. The same chats also work in ${APP_NAME}, for your whole team. Not for the personal WhatsApp app.`}
-            onClick={() => onChoose('phone-app')}
-          />
+          {phoneAppOn(config) && (
+            <Way
+              icon={Smartphone}
+              title="Use it next to WhatsApp Business on your phone"
+              text={`Keep answering in the app. The same chats also work in ${APP_NAME}, for your whole team. Not for the personal WhatsApp app.`}
+              onClick={() => onChoose('phone-app')}
+            />
+          )}
           {config.unofficial.enabled && (
             <Way
               icon={QrCode}
               title="Connect with a QR code"
-              text="Link a phone the way you link WhatsApp Web."
+              text="For a number in WhatsApp on a phone. Link it the way you link WhatsApp Web."
               onClick={() => onChoose('qr')}
             />
           )}
         </div>
         {config.threeSixtyDialog.enabled && <Connect360DialogButton />}
-        <div className="border-t pt-4">
-          <Way
-            icon={KeyRound}
-            title="Advanced: add with Meta details"
-            text="For people who already have the IDs and an access token from Meta."
-            onClick={() => onChoose('manual')}
-          />
-        </div>
+        {metaDetailsOn(config) && (
+          <div className="border-t pt-4">
+            <Way
+              icon={KeyRound}
+              title="Advanced: add with Meta details"
+              text={`For a number on WhatsApp’s Business Platform, without the phone app. Only if your business at Meta was given access to ${APP_NAME}’s app. You need two IDs and an access token.`}
+              onClick={() => onChoose('manual')}
+            />
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

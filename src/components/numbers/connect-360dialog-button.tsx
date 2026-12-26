@@ -26,7 +26,7 @@ export function Connect360DialogButton(): JSX.Element {
   });
 
   return (
-    <Button onClick={() => start.mutate()} disabled={start.isPending}>
+    <Button onClick={() => start.mutate()} busy={start.isPending}>
       {start.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
       Connect with 360dialog
     </Button>

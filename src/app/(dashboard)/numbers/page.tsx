@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, QrCode } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PageBody, Section, SectionRow } from '@/components/dashboard/section';
@@ -10,11 +10,12 @@ import { isManager } from '@/components/inbox/conversation-menu';
 import { AddNumberDialog } from '@/components/numbers/add-number-dialog';
 import { AssignUsersDialog } from '@/components/numbers/assign-users-dialog';
 import { Connect360DialogButton } from '@/components/numbers/connect-360dialog-button';
-import { ConnectNumberDialog, phoneAppOn, type NumberWay } from '@/components/numbers/connect-number-dialog';
+import { ConnectNumberDialog, metaDetailsOn, phoneAppOn, type NumberWay } from '@/components/numbers/connect-number-dialog';
 import { ConnectPhoneAppDialog, ImportDetailsDialog } from '@/components/numbers/connect-phone-app-dialog';
 import { ConnectUnofficialDialog } from '@/components/numbers/connect-unofficial-dialog';
 import { EmbeddedSignupButton } from '@/components/numbers/embedded-signup-button';
 import { NumberRow, type NumberDialog } from '@/components/numbers/number-row';
+import { ReconnectDialog } from '@/components/numbers/reconnect-dialog';
 import { RemoveNumberDialog } from '@/components/numbers/remove-number-dialog';
 import { RenameNumberDialog } from '@/components/numbers/rename-number-dialog';
 import { Button } from '@/components/ui/button';
@@ -51,11 +52,22 @@ export default function NumbersPage(): JSX.Element {
   });
 
   const numbers = useNumbers();
-  const { data: config } = useQuery({ queryKey: ['public-config'], queryFn: configApi.get });
+  const { data: config, isPending: loading } = useQuery({ queryKey: ['public-config'], queryFn: configApi.get });
   const metaOn = !!config?.embeddedSignup.enabled && !!config.embeddedSignup.metaAppId;
   const threeSixtyOn = !!config?.threeSixtyDialog.enabled;
   const qrOn = !!config?.unofficial.enabled;
+  const phoneOn = phoneAppOn(config);
+  const detailsOn = !loading && metaDetailsOn(config);
+  const canAdd = loading || metaOn || threeSixtyOn || qrOn || phoneOn || detailsOn;
+  // A single way needs no window to choose it.
+  const onlyOne = !detailsOn && !threeSixtyOn && qrOn !== phoneOn;
   const chosen = numbers.data?.find((n) => n.id === dialog?.id);
+  // There is more than one way, so a window explains which is for whom.
+  const chooser = (
+    <Button variant={metaOn && !phoneOn ? 'outline' : 'default'} onClick={() => setAdding(!onlyOne ? 'choose' : qrOn ? 'qr' : 'phone-app')}>
+      <Plus className="h-4 w-4" /> Connect a number
+    </Button>
+  );
 
   return (
     <>
@@ -70,10 +82,8 @@ export default function NumbersPage(): JSX.Element {
           }
           action={
             canManage &&
-            (phoneAppOn(config) ? (
-              <Button onClick={() => setAdding('choose')}>
-                <Plus className="h-4 w-4" /> Connect a number
-              </Button>
+            (phoneOn ? (
+              chooser
             ) : (
               <div className="flex flex-wrap gap-2">
                 {metaOn && (
@@ -82,18 +92,13 @@ export default function NumbersPage(): JSX.Element {
                     graphApiVersion={config.embeddedSignup.graphApiVersion}
                   />
                 )}
-                {threeSixtyOn && <Connect360DialogButton />}
-                {qrOn && (
-                  <Button variant="outline" onClick={() => setAdding('qr')}>
-                    <QrCode className="h-4 w-4" /> Connect with QR code
+                {threeSixtyOn && !qrOn && <Connect360DialogButton />}
+                {qrOn && chooser}
+                {detailsOn && !qrOn && (
+                  <Button variant={metaOn || threeSixtyOn ? 'outline' : 'default'} onClick={() => setAdding('manual')}>
+                    <Plus className="h-4 w-4" /> Add with Meta details
                   </Button>
                 )}
-                <Button
-                  variant={metaOn || threeSixtyOn || qrOn ? 'outline' : 'default'}
-                  onClick={() => setAdding('manual')}
-                >
-                  <Plus className="h-4 w-4" /> Add with Meta details
-                </Button>
               </div>
             ))
           }
@@ -117,15 +122,17 @@ export default function NumbersPage(): JSX.Element {
               key={n.id}
               number={n}
               canManage={canManage}
-              canLinkPhone={phoneAppOn(config)}
+              canLinkPhone={phoneOn}
               onOpen={(kind) => setDialog({ kind, id: n.id })}
             />
           ))}
           {numbers.data?.length === 0 && (
             <SectionRow className="soft justify-center py-10 text-center">
-              {canManage
-                ? 'No numbers yet. Connect one to see its chats in the inbox.'
-                : 'You have no numbers yet. Ask an admin to give you one.'}
+              {!canManage
+                ? 'You have no numbers yet. Ask an admin to give you one.'
+                : canAdd
+                  ? 'No numbers yet. Connect one to see its chats in the inbox.'
+                  : 'No numbers yet, and none can be connected right now.'}
             </SectionRow>
           )}
         </Section>
@@ -137,13 +144,7 @@ export default function NumbersPage(): JSX.Element {
         <ConnectNumberDialog config={config} onChoose={setAdding} onClose={() => setAdding(null)} />
       )}
       {adding === 'phone-app' && <ConnectPhoneAppDialog onClose={() => setAdding(null)} />}
-      {chosen &&
-        dialog?.kind === 'reconnect' &&
-        (chosen.phoneApp ? (
-          <ConnectPhoneAppDialog number={chosen} onClose={close} />
-        ) : (
-          <ConnectUnofficialDialog open number={chosen} onOpenChange={close} />
-        ))}
+      {chosen && dialog?.kind === 'reconnect' && <ReconnectDialog number={chosen} onClose={close} />}
       {chosen?.phoneApp && dialog?.kind === 'import' && (
         <ImportDetailsDialog number={chosen} phoneApp={chosen.phoneApp} onClose={close} />
       )}

@@ -4,8 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, ChevronLeft, PanelRight, RotateCcw, UserCheck } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { ConnectPhoneAppDialog } from '@/components/numbers/connect-phone-app-dialog';
-import { ConnectUnofficialDialog } from '@/components/numbers/connect-unofficial-dialog';
+import { ReconnectDialog } from '@/components/numbers/reconnect-dialog';
 import { IconButton } from '@/components/ui/icon-button';
 import { colorOf, NumberTag } from '@/components/ui/number-mark';
 import { PersonAvatar } from '@/components/ui/person-avatar';
@@ -32,6 +31,7 @@ import { givenToast } from '@/lib/undo';
 import type { Conversation, ConversationAssignmentInfo } from '@/types/api';
 import { AssignmentControl } from './assignment-control';
 import { Composer } from './composer';
+import { isManager } from './conversation-menu';
 import { DetailsPanel } from './details-panel';
 import { CallEvent, MessageBubble, TeamNote } from './message-bubble';
 
@@ -93,13 +93,7 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
         {drop.dropping && <div className="drop-zone">Drop a file to add it to your reply</div>}
       </section>
       {detailsOpen && <DetailsPanel conversation={conv.data} related={related.data ?? []} />}
-      {reconnecting &&
-        number &&
-        (number.phoneApp ? (
-          <ConnectPhoneAppDialog number={number} onClose={() => setReconnecting(false)} />
-        ) : (
-          <ConnectUnofficialDialog open number={number} onOpenChange={setReconnecting} />
-        ))}
+      {reconnecting && number && <ReconnectDialog number={number} onClose={() => setReconnecting(false)} />}
     </>
   );
 }
@@ -352,7 +346,9 @@ function Messages({
       : ANSWER_ON_PHONE
     : number
       ? number.isActive
-        ? `Reconnect ${numberName(number, numbers)} first.`
+        ? isManager(viewer)
+          ? `Reconnect ${numberName(number, numbers)} first.`
+          : `Ask an admin to reconnect ${numberName(number, numbers)}.`
         : `${numberName(number, numbers)} is turned off.`
       : null;
 
@@ -419,6 +415,7 @@ function Messages({
                       item={item}
                       viewerId={viewer?.id}
                       blocked={blocked}
+                      onPhone={!number || number.provider === 'UNOFFICIAL' || !!number.phoneApp}
                       getNewMediaUrl={getNewMediaUrl}
                     />
                   );

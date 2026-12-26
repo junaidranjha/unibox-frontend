@@ -5,6 +5,7 @@ import { ConversationList } from '@/components/inbox/conversation-list';
 import { HandOverDialog } from '@/components/inbox/hand-over-dialog';
 import { MessageThread } from '@/components/inbox/message-thread';
 import { PersonPicker } from '@/components/inbox/person-picker';
+import { useBackToList } from '@/lib/hooks/use-back-to-list';
 import { useNumbers } from '@/lib/hooks/use-inbox-data';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { DETAILS_OVERLAY, useUiStore } from '@/lib/stores/ui.store';
@@ -13,6 +14,7 @@ export default function InboxPage(): JSX.Element {
   const openId = useInboxStore((s) => s.selectedConversationId);
   const fitWindow = useUiStore((s) => s.fitWindow);
   const noNumbers = useNumbers().data?.length === 0;
+  useBackToList(openId);
 
   useEffect(() => {
     const narrow = matchMedia(DETAILS_OVERLAY);

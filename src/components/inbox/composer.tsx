@@ -5,6 +5,7 @@ import { ArrowUp, FileText, Lock, Plus, Smartphone, TriangleAlert, X } from 'luc
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { IconButton } from '@/components/ui/icon-button';
+import { canReconnect } from '@/components/numbers/reconnect-dialog';
 import { NumberTag } from '@/components/ui/number-mark';
 import { patchLoaded, refetchLatest } from '@/lib/api/cache';
 import { conversationsApi } from '@/lib/api/endpoints';
@@ -419,7 +420,6 @@ function NotConnected({
 }): JSX.Element {
   const manager = isManager(useAuthStore((s) => s.user));
   const name = useNumberName(number);
-  const canReconnect = manager && number.isActive && (number.provider === 'UNOFFICIAL' || !!number.phoneApp);
   // Its phone goes on without us, so the team must know that this list is no longer complete.
   const onPhoneOnly = number.isActive && !!number.phoneApp;
   return (
@@ -434,7 +434,7 @@ function NotConnected({
           : 'You can’t send from it right now. What you write stays in the box.'}
         {!manager && ` Ask an admin to ${number.isActive ? 'reconnect it' : 'turn it on'}.`}
       </p>
-      {canReconnect && (
+      {manager && canReconnect(number) && (
         <button type="button" className="pill" onClick={onReconnect}>
           Reconnect
         </button>

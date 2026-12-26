@@ -19,8 +19,10 @@ import { deliver, retryMessage } from '@/lib/outbox';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import type { ShownMessage, TimelineItem } from '@/lib/timeline';
 import type { Mentionable, MessageStatus, Note } from '@/types/api';
+import { FormattedText } from './formatted-text';
 import { findMentions } from './mention-list';
 import { isMedia, isPicture, MessageMedia } from './message-media';
+import { ContactCards, LocationCard } from './shared-content';
 
 const STATE: Record<MessageStatus, string> = {
   PENDING: 'Sending…',
@@ -38,6 +40,8 @@ interface Props {
   viewerId: string | undefined;
   /** Set while the number cannot send, to explain why trying again must wait. */
   blocked: string | null;
+  /** People also have this number in WhatsApp on a phone. */
+  onPhone: boolean;
   getNewMediaUrl: (messageId: string) => Promise<string | null>;
 }
 
@@ -45,6 +49,7 @@ export const MessageBubble = memo(function MessageBubble({
   item,
   viewerId,
   blocked,
+  onPhone,
   getNewMediaUrl,
 }: Props): JSX.Element {
   const { message, first, last, newestSent } = item;
@@ -56,15 +61,21 @@ export const MessageBubble = memo(function MessageBubble({
 
   const time = (
     <span className="bubble-time bubble-soft">
-      {message.editedAt && 'Edited '}
+      {message.editedAt && !message.deleted && 'Edited '}
       {clockTime(message.createdAt)}
       {sent && <Ticks status={message.status} />}
     </span>
   );
   const text = message.text && (
     <span dir="auto">
-      <Linked text={message.text} />
+      <FormattedText text={message.text} />
     </span>
+  );
+
+  const shared = message.location ? (
+    <LocationCard location={message.location} />
+  ) : (
+    !!message.contacts?.length && <ContactCards contacts={message.contacts} />
   );
 
   return (
@@ -80,7 +91,7 @@ export const MessageBubble = memo(function MessageBubble({
         data-picture={flag(picture)}
       >
         <span className="sr-only">{sent ? `${message.senderName ?? (message.outgoing ? 'You' : SENT_ELSEWHERE)}: ` : 'Customer: '}</span>
-        {isMedia(message) && <MessageMedia message={message} getNewUrl={getNewMediaUrl} />}
+        {isMedia(message) && <MessageMedia message={message} onPhone={onPhone} getNewUrl={getNewMediaUrl} />}
         {picture ? (
           <div className="caption">
             {text}
@@ -88,11 +99,12 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         ) : (
           <>
-            {text || (!isMedia(message) && <em className="bubble-soft">{message.label ?? 'Unsupported message'}</em>)}
+            {shared || text || (!isMedia(message) && <em className="bubble-soft">{message.label ?? 'Unsupported message'}</em>)}
             {time}
           </>
         )}
       </div>
+      <Reactions message={message} sent={sent} />
       {message.status === 'FAILED' ? (
         <Failure message={message} blocked={blocked} />
       ) : (
@@ -179,21 +191,21 @@ function Failure({ message, blocked }: { message: ShownMessage; blocked: string 
   );
 }
 
-const LINK = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]}'])/gi;
-
-function Linked({ text }: { text: string }): JSX.Element {
+/** Small, on the edge of the message it belongs to, like in WhatsApp. */
+function Reactions({ message, sent }: { message: ShownMessage; sent: boolean }): JSX.Element | null {
+  const { customerReaction, ownReaction } = message;
+  const given = [
+    customerReaction && `The customer reacted with ${customerReaction}`,
+    ownReaction && `Reacted with ${ownReaction} in WhatsApp`,
+  ].filter(Boolean);
+  if (given.length === 0) return null;
+  const label = given.join('. ');
   return (
-    <>
-      {text.split(LINK).map((part, i) =>
-        i % 2 ? (
-          <a key={i} href={part} target="_blank" rel="noreferrer noopener">
-            {part}
-          </a>
-        ) : (
-          <Fragment key={i}>{part}</Fragment>
-        ),
-      )}
-    </>
+    <div className="reactions" role="img" data-out={sent ? '' : undefined} aria-label={label} title={label}>
+      {customerReaction}
+      {ownReaction !== customerReaction && ownReaction}
+      {ownReaction && ownReaction === customerReaction && <span className="digits">2</span>}
+    </div>
   );
 }
 

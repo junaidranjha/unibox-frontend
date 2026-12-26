@@ -257,6 +257,12 @@ export function useSocket(): void {
       hideConversation(qc, conversationId);
     });
 
+    // The person who deletes it can be signed in elsewhere too, and is told in other words.
+    socket.on('workspace.deleted', () => {
+      const { user, clear } = useAuthStore.getState();
+      clear(user?.role === 'OWNER' ? 'workspace-deleted' : 'workspace-closed');
+    });
+
     void connect();
 
     return () => {

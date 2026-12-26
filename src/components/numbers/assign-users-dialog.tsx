@@ -94,7 +94,7 @@ export function AssignUsersDialog({ number, open, onOpenChange }: Props): JSX.El
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={() => save.mutate()} disabled={!agents || save.isPending}>
+          <Button onClick={() => save.mutate()} disabled={!agents} busy={save.isPending}>
             Save
           </Button>
         </DialogFooter>

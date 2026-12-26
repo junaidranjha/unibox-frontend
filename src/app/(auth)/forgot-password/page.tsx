@@ -76,7 +76,7 @@ export default function ForgotPasswordPage(): JSX.Element {
               {apiErrorMessage(send.error, `${APP_NAME} cannot be reached. Check your internet connection.`, SERVER_PROBLEM)}
             </p>
           )}
-          <Button type="submit" size="lg" className="w-full" disabled={send.isPending}>
+          <Button type="submit" size="lg" className="w-full" busy={send.isPending}>
             {send.isPending ? 'Sending…' : 'Send link'}
           </Button>
           <BackToSignIn />

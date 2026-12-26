@@ -112,17 +112,30 @@ export interface WhatsAppNumber {
   isActive: boolean;
   /** Whether WhatsApp is linked right now. Sending needs both. */
   isConnected: boolean;
+  /**
+   * For a number with typed-in Meta details: whether its messages come here, or what is in the way.
+   * NOT_SUBSCRIBED: Meta was not asked for them yet. Null when that is not known, and for other numbers.
+   */
+  metaLink?: 'RECEIVING' | 'NOT_SUBSCRIBED' | MetaProblem | null;
   phoneApp: PhoneApp | null;
   createdAt: string;
   assignedUserIds: string[];
 }
+
+/**
+ * Why a number with typed-in Meta details gets no messages. TOKEN_REFUSED: Meta does not accept the access
+ * token, so nobody can send either. META_REFUSED: Meta does not let us have them.
+ * OTHER_APP: the token was made for another Meta app, which gets them. UNCONFIRMED: only a first message
+ * can show that it works.
+ */
+export type MetaProblem = 'TOKEN_REFUSED' | 'META_REFUSED' | 'OTHER_APP' | 'UNCONFIRMED';
 
 /** Link state of an UNOFFICIAL (gateway) number, polled during QR onboarding. Also the answer to a reconnect. */
 export interface ConnectionStatus {
   status: string; // qr_ready | authenticating | ready | ..., or signup_required for a number on the phone app
   connected: boolean;
   /** WRONG_PHONE: another phone than this number was linked, so it was not accepted. */
-  problem?: 'WRONG_PHONE';
+  problem?: 'WRONG_PHONE' | MetaProblem;
   qrCode?: string | null; // data-URL PNG to render while qr_ready
 }
 
@@ -241,6 +254,22 @@ export interface SavedReply {
 export type MessageDirection = 'INBOUND' | 'OUTBOUND';
 export type MessageStatus = 'PENDING' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED';
 
+/** What customers share is only checked for its form, so show it as text and never follow it by itself. */
+export interface SharedLocation {
+  latitude: number;
+  longitude: number;
+  name: string | null;
+  address: string | null;
+}
+
+export interface SharedContact {
+  /** Null when, for example, a customer shared their own number. */
+  name: string | null;
+  phones: string[];
+  /** contact_request: after a button asked the customer for their own number. A backend from before leaves it out. */
+  origin?: 'contact_request' | 'other' | null;
+}
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -249,6 +278,15 @@ export interface Message {
   text?: string | null;
   /** What to show when there is no text, e.g. "Missed voice call". Null for text messages. */
   label?: string | null;
+  /** Its writer deleted it in WhatsApp. A backend from before it was added leaves it out, like the next ones. */
+  deleted?: boolean;
+  location?: SharedLocation | null;
+  /** Contact cards. */
+  contacts?: SharedContact[];
+  /** The emoji the customer put under this message. */
+  customerReaction?: string | null;
+  /** The emoji this number put under it, on the phone. */
+  ownReaction?: string | null;
   mediaUrl?: string | null;
   fileName?: string | null;
   status: MessageStatus;

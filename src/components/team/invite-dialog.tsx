@@ -19,10 +19,12 @@ import {
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Problem } from '@/components/ui/problem';
 import { Select } from '@/components/ui/select';
 import { invitesApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { email } from '@/lib/forms';
+import { useFocusOnMount } from '@/lib/hooks/use-focus-on-mount';
 import type { CreatedInvite } from '@/types/api';
 import { APP_NAME } from '@/lib/brand';
 
@@ -36,6 +38,7 @@ interface Props {
 
 export function InviteDialog({ open, onOpenChange }: Props): JSX.Element {
   const [created, setCreated] = useState<CreatedInvite | null>(null);
+  const title = useFocusOnMount<HTMLHeadingElement>(!!created);
 
   function change(next: boolean): void {
     onOpenChange(next);
@@ -45,11 +48,14 @@ export function InviteDialog({ open, onOpenChange }: Props): JSX.Element {
   return (
     <Dialog open={open} onOpenChange={change}>
       <DialogContent
-        // The link is shown only once: a stray click beside the dialog must not lose it.
+        // The link is shown only once: a stray key, or click beside the dialog, must not lose it.
         onInteractOutside={(e) => created && e.preventDefault()}
+        onEscapeKeyDown={(e) => created && e.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle>{created ? 'Send them this link' : 'Invite someone'}</DialogTitle>
+          <DialogTitle ref={title} tabIndex={-1} className="outline-none">
+            {created ? 'Send them this link' : 'Invite someone'}
+          </DialogTitle>
           <DialogDescription>
             {created
               ? `${APP_NAME} does not send it for you. Only ${created.email} can use it, until ${new Date(created.expiresAt).toLocaleDateString()}.`
@@ -57,7 +63,7 @@ export function InviteDialog({ open, onOpenChange }: Props): JSX.Element {
           </DialogDescription>
         </DialogHeader>
         {created ? (
-          <InviteLink url={created.acceptUrl} onDone={() => change(false)} />
+          <InviteLink invite={created} onDone={() => change(false)} />
         ) : (
           <InviteForm onCreated={setCreated} onCancel={() => change(false)} />
         )}
@@ -83,11 +89,15 @@ function InviteForm({
       void qc.invalidateQueries({ queryKey: ['invites'] });
       onCreated(invite);
     },
-    onError: (err) => toast.error(apiErrorMessage(err, 'The invite was not created. Try again.')),
   });
 
   return (
-    <form noValidate className="space-y-3" onSubmit={form.handleSubmit((v) => create.mutate(v))}>
+    <form
+      noValidate
+      className="space-y-3"
+      onChange={() => create.isError && create.reset()} // it was about what was typed before
+      onSubmit={form.handleSubmit((v) => create.mutate(v))}
+    >
       <Field id="email" label="Email" type="email" error={errors.email?.message} {...form.register('email')} />
       <div className="space-y-1.5">
         <Label htmlFor="role">Role</Label>
@@ -96,11 +106,12 @@ function InviteForm({
           <option value="ADMIN">Admin: all numbers, team and settings</option>
         </Select>
       </div>
+      {create.error && <Problem>{apiErrorMessage(create.error, 'The invite was not created. Try again.')}</Problem>}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={create.isPending}>
+        <Button type="submit" busy={create.isPending}>
           Create invite
         </Button>
       </DialogFooter>
@@ -108,7 +119,8 @@ function InviteForm({
   );
 }
 
-function InviteLink({ url, onDone }: { url: string; onDone: () => void }): JSX.Element {
+function InviteLink({ invite, onDone }: { invite: CreatedInvite; onDone: () => void }): JSX.Element {
+  const { acceptUrl: url, role } = invite;
   const input = useRef<HTMLInputElement>(null);
   // The second click of a double-click lands on this screen, where the first one was "Create".
   const [shownAt] = useState(() => Date.now());
@@ -137,6 +149,12 @@ function InviteLink({ url, onDone }: { url: string; onDone: () => void }): JSX.E
           <Copy className="h-4 w-4" /> Copy
         </Button>
       </div>
+      {role === 'AGENT' && (
+        <p className="text-pretty text-[13px]">
+          <b className="font-semibold">Next:</b> once they have joined, open Numbers. Press “…” next to a number, then
+          “Choose who can use it”. Until then their inbox is empty.
+        </p>
+      )}
       <DialogFooter>
         <Button onClick={() => Date.now() - shownAt > 600 && onDone()}>Done</Button>
       </DialogFooter>

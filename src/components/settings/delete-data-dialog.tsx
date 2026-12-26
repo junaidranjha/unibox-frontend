@@ -79,7 +79,7 @@ export function DeleteDataDialog({ user, onClose }: { user: SessionUser; onClose
           {/* A password manager can fill in the password by itself, so that alone is not enough. */}
           {owner && (
             <div className="space-y-1.5">
-              <Label htmlFor="confirm-workspace">
+              <Label htmlFor="confirm-workspace" className="block leading-snug">
                 Type <strong>{phrase}</strong> to confirm
               </Label>
               <Input
@@ -114,7 +114,7 @@ export function DeleteDataDialog({ user, onClose }: { user: SessionUser; onClose
             <Button type="button" variant="outline" disabled={remove.isPending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="destructive" disabled={!ready || remove.isPending}>
+            <Button type="submit" variant="destructive" disabled={!ready} busy={remove.isPending}>
               {remove.isPending ? 'Deleting…' : owner ? 'Delete workspace' : 'Delete account'}
             </Button>
           </DialogFooter>

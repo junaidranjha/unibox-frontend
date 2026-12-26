@@ -5,6 +5,8 @@ import { create } from 'zustand';
 /** Keep in step with the breakpoints in styles/app.css. */
 export const SIDEBAR_OVERLAY = '(max-width: 1000px)';
 export const DETAILS_OVERLAY = '(max-width: 1240px)';
+/** The list and the chat take turns. */
+export const ONE_COLUMN = '(max-width: 760px)';
 
 type Panel = 'sidebar' | 'details';
 const OVERLAY: Record<Panel, string> = { sidebar: SIDEBAR_OVERLAY, details: DETAILS_OVERLAY };

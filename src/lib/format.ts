@@ -1,13 +1,16 @@
 import { differenceInCalendarDays, format, isSameYear } from 'date-fns';
 import type { Contact, Conversation, WhatsAppNumber } from '@/types/api';
+import { plainWords } from './formatting';
 import { formatPhone } from './utils';
 
-export function contactName(contact: Contact): string {
-  return contact.name ?? contact.phoneBookName ?? contact.profileName ?? formatPhone(contact.waId);
-}
+/** Customers choose their own name, and some consist only of spaces or invisible characters. */
+const VISIBLE = /[^\s\p{C}\p{Default_Ignorable_Code_Point}\u2800]/u;
+const chosenName = (c: Contact): string | undefined =>
+  [c.name, c.phoneBookName, c.profileName].find((name): name is string => !!name && VISIBLE.test(name));
 
-export const isUnnamed = (contact: Contact): boolean =>
-  !contact.name && !contact.phoneBookName && !contact.profileName;
+export const contactName = (contact: Contact): string => chosenName(contact) ?? formatPhone(contact.waId);
+
+export const isUnnamed = (contact: Contact): boolean => !chosenName(contact);
 
 export const firstName = (name: string): string =>
   name.startsWith('+') ? name : (name.split(/\s+/)[0] ?? name);
@@ -73,7 +76,7 @@ export function previewLine(
   if (draft?.trim() || file) return { text: `Draft: ${draft?.trim() || file?.name}`, failed: false };
   if (noteDraft?.trim()) return { text: `Draft note: ${noteDraft.trim()}`, failed: false };
   if (c.lastNote) return { text: `Note: ${c.lastNote.text}`, failed: false };
-  const text = c.lastMessagePreview || 'No messages yet';
+  const text = plainWords(c.lastMessagePreview ?? '') || 'No messages yet';
   const last = c.lastMessage;
   if (!last || last.direction === 'INBOUND') return { text, failed: false };
   if (last.unconfirmed) return { text: `Not confirmed: ${text}`, failed: true };

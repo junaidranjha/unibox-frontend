@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Problem } from '@/components/ui/problem';
 import { refetchLatest } from '@/lib/api/cache';
 import { numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
@@ -50,7 +51,6 @@ export function RemoveNumberDialog({ number, onClose }: Props): JSX.Element {
       toast.success('Number deleted');
       onClose();
     },
-    onError: (err) => toast.error(apiErrorMessage(err, 'The number was not deleted. Try again.')),
   });
 
   const submit = useSubmitOnce(remove);
@@ -81,7 +81,7 @@ export function RemoveNumberDialog({ number, onClose }: Props): JSX.Element {
           }}
         >
           <div className="space-y-1">
-            <Label htmlFor="confirm-name">
+            <Label htmlFor="confirm-name" className="block leading-snug">
               Type <strong>{phrase}</strong> to confirm
             </Label>
             <Input
@@ -92,11 +92,12 @@ export function RemoveNumberDialog({ number, onClose }: Props): JSX.Element {
               onChange={(e) => setTyped(e.target.value)}
             />
           </div>
+          {remove.error && <Problem>{apiErrorMessage(remove.error, 'The number was not deleted. Try again.')}</Problem>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={remove.isPending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="destructive" disabled={!confirmed || remove.isPending}>
+            <Button type="submit" variant="destructive" disabled={!confirmed} busy={remove.isPending}>
               {remove.isPending ? 'Deleting…' : 'Delete number and chats'}
             </Button>
           </DialogFooter>

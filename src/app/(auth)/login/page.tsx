@@ -22,6 +22,8 @@ type FormValues = z.infer<typeof schema>;
 const WHY_HERE = {
   expired: 'You were signed out. Sign in again to continue.',
   'workspace-deleted': 'Your workspace was deleted.',
+  'workspace-closed':
+    'The owner deleted the workspace you were in. If you had no other one, your account is deleted too.',
   'account-deleted': 'Your account was deleted.',
   'signed-out': null,
 };
@@ -50,7 +52,7 @@ export default function LoginPage(): JSX.Element {
     },
   });
   const message = useFocusOnMount<HTMLDivElement>(
-    ended === 'workspace-deleted' || ended === 'account-deleted',
+    ended === 'workspace-deleted' || ended === 'workspace-closed' || ended === 'account-deleted',
   );
   const problem =
     login.error &&
@@ -101,7 +103,7 @@ export default function LoginPage(): JSX.Element {
               {problem}
             </p>
           )}
-          <Button type="submit" size="lg" className="w-full" disabled={login.isPending}>
+          <Button type="submit" size="lg" className="w-full" busy={login.isPending}>
             {login.isPending ? 'Signing in…' : 'Sign in'}
           </Button>
           <p className="text-center text-sm text-muted-foreground">

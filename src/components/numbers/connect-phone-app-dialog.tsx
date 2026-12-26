@@ -25,6 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Problem } from '@/components/ui/problem';
 import { configApi, numbersApi, type PublicConfig } from '@/lib/api/endpoints';
 import { apiErrorMessage, apiErrorStatus } from '@/lib/api/errors';
 import { APP_NAME } from '@/lib/brand';
@@ -144,7 +145,7 @@ function Again({
         </DialogDescription>
       </DialogHeader>
       {reconnect.isError && (
-        <Problem text={apiErrorMessage(reconnect.error, 'It was not connected. Try again.')} />
+        <Problem>{apiErrorMessage(reconnect.error, 'It was not connected. Try again.')}</Problem>
       )}
       <DialogFooter>
         {connected ? (
@@ -154,7 +155,7 @@ function Again({
             <Button variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button disabled={reconnect.isPending} onClick={() => reconnect.mutate()}>
+            <Button busy={reconnect.isPending} onClick={() => reconnect.mutate()}>
               {reconnect.isPending && <Loader2 className="animate-spin" />}
               Reconnect
             </Button>
@@ -258,7 +259,7 @@ function Signup({
             <Facts />
           )}
           {sdk === 'failed' && (
-            <Problem text="Meta’s sign-in did not load. An ad blocker may stop it. Allow it, then reload this page." />
+            <Problem>Meta’s sign-in did not load. An ad blocker may stop it. Allow it, then reload this page.</Problem>
           )}
           <StickyFooter>
             <Button variant="outline" onClick={onClose}>
@@ -304,7 +305,7 @@ function Signup({
       return (
         <>
           {heading('The number is not connected')}
-          <Problem text={step.text} />
+          <Problem>{step.text}</Problem>
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>
               Close
@@ -486,15 +487,6 @@ export const ProgressBar = ({ value }: { value: number }): JSX.Element => (
     <div className="h-full rounded-full bg-[var(--brand)]" style={{ width: `${value}%` }} />
   </div>
 );
-
-function Problem({ text }: { text: string }): JSX.Element {
-  return (
-    <div className="flex items-start gap-2.5 rounded-xl bg-[var(--bad-fill)] p-3.5 text-[13px]" role="alert">
-      <TriangleAlert className="mt-0.5 h-4 w-4 flex-none text-[var(--bad)]" aria-hidden="true" />
-      <p className="text-pretty">{text}</p>
-    </div>
-  );
-}
 
 /** What people must know before they connect. The most important for a shop comes first. */
 function Facts(): JSX.Element {

@@ -39,6 +39,8 @@ function fromOutbox(m: OutgoingMessage, userId: string | undefined): ShownMessag
       ? LOCAL_TYPES.find(([prefix]) => m.file!.type.startsWith(prefix))?.[1] ?? 'DOCUMENT'
       : 'TEXT',
     text: m.text,
+    deleted: false,
+    contacts: [],
     fileName: m.file?.name,
     status: m.error ? 'FAILED' : 'PENDING',
     errorMessage: m.error,

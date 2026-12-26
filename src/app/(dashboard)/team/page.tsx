@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PageBody, Section, SectionRow } from '@/components/dashboard/section';
@@ -17,6 +18,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { invitesApi, membersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, loadProblem } from '@/lib/api/errors';
 import { ROLE_NAMES } from '@/lib/format';
+import { useNumbers } from '@/lib/hooks/use-inbox-data';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import type { Member, Role } from '@/types/api';
 
@@ -33,6 +35,8 @@ export default function TeamPage(): JSX.Element {
   const qc = useQueryClient();
   const members = useQuery({ queryKey: ['members'], queryFn: membersApi.list });
   const invites = useQuery({ queryKey: ['invites'], queryFn: invitesApi.list, enabled: canManage });
+  const numbers = useNumbers();
+  const hasNumber = (m: Member): boolean => !!numbers.data?.some((n) => n.assignedUserIds.includes(m.userId));
   const pending = invites.data?.filter((i) => i.status === 'PENDING') ?? [];
   // The backend cancels what a former admin sent. The list does not say who sent an invite.
   const invitesMayStop = (m: Member) => m.role === 'ADMIN' && (!invites.data || pending.length > 0);
@@ -114,6 +118,17 @@ export default function TeamPage(): JSX.Element {
                     {m.userId === user?.id && <span className="soft font-normal"> (you)</span>}
                   </div>
                   <div className="soft cut text-xs">{m.email}</div>
+                  {canManage && m.role === 'AGENT' && !!numbers.data?.length && !hasNumber(m) && (
+                    <div className="mt-0.5 text-pretty text-xs">
+                      <p>Has no number yet. In Numbers, press “…” next to one, then “Choose who can use it”.</p>
+                      <Link
+                        href="/numbers"
+                        className="mt-0.5 inline-flex items-center font-medium text-primary underline underline-offset-2 touch:mt-0 touch:min-h-10"
+                      >
+                        Open Numbers
+                      </Link>
+                    </div>
+                  )}
                   {editable && m.role === 'AGENT' && (
                     <label className="mt-0.5 flex min-h-6 w-fit items-center gap-2 text-xs max-[760px]:min-h-10">
                       <input
@@ -179,7 +194,7 @@ export default function TeamPage(): JSX.Element {
                 </div>
                 <Button
                   variant="outline"
-                  disabled={cancelInvite.isPending}
+                  busy={cancelInvite.isPending}
                   onClick={() => cancelInvite.mutate(i.id)}
                 >
                   Cancel invite

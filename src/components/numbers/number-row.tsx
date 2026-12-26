@@ -25,6 +25,7 @@ import { importLine, whyUnlinked } from '@/lib/phone-app';
 import { cn, formatPhone } from '@/lib/utils';
 import { NUMBER_COLORS, type NumberColor, type WhatsAppNumber } from '@/types/api';
 import { ProgressBar } from './connect-phone-app-dialog';
+import { canReconnect } from './reconnect-dialog';
 
 const KIND = { META: 'Meta', THREESIXTYDIALOG: '360dialog', UNOFFICIAL: 'QR code' } as const;
 const COLOR_NAMES: Record<NumberColor, string> = {
@@ -56,8 +57,8 @@ export function NumberRow({
   const [asking, setAsking] = useState(false);
   const linked = n.provider === 'UNOFFICIAL';
   const { phoneApp } = n;
-  const canReconnect = canManage && (linked || (phoneApp && canLinkPhone)) && n.isActive && !n.isConnected;
-  const next = canReconnect ? 'Press Reconnect to try again.' : canManage ? undefined : 'Ask an admin to reconnect it.';
+  const reconnectable = canManage && canReconnect(n) && (!phoneApp || canLinkPhone);
+  const next = reconnectable ? 'Press Reconnect to try again.' : canManage ? undefined : 'Ask an admin to reconnect it.';
   const name = useNumberName(n);
   const now = useNow();
   const copying = phoneApp && n.isConnected ? importLine(phoneApp, now) : null;
@@ -137,6 +138,21 @@ export function NumberRow({
         {phoneApp && n.isActive && !n.isConnected && (
           <p className="mt-0.5 text-pretty text-xs">{whyUnlinked(phoneApp, next)}</p>
         )}
+        {n.provider === 'META' && !phoneApp && n.isActive && !n.isConnected && (
+          <p className="mt-0.5 text-pretty text-xs">
+            {n.metaLink === 'TOKEN_REFUSED' ? (
+              <>
+                Meta no longer accepts the access token, so nobody can reply from here.{' '}
+                {canManage ? 'Press Reconnect to paste a new one.' : 'Ask an admin to reconnect it.'}
+              </>
+            ) : (
+              <>
+                Its messages do not arrive here yet.{' '}
+                {canManage ? 'Press Reconnect to see what is left to do.' : 'Ask an admin to reconnect it.'}
+              </>
+            )}
+          </p>
+        )}
         {copying && (
           <div className="mt-1 text-xs">
             <p className={cn('digits text-pretty', copying.problem && 'font-medium text-[var(--bad)]')}>
@@ -150,7 +166,7 @@ export function NumberRow({
             )}
           </div>
         )}
-        {canReconnect && (
+        {reconnectable && (
           <Button variant="outline" className="mt-2 sm:hidden" onClick={() => onOpen('reconnect')}>
             Reconnect
           </Button>
@@ -158,7 +174,7 @@ export function NumberRow({
       </div>
 
       <NumberState number={n} className="hidden sm:flex" />
-      {canReconnect && (
+      {reconnectable && (
         <Button variant="outline" className="hidden sm:inline-flex" onClick={() => onOpen('reconnect')}>
           Reconnect
         </Button>
@@ -166,7 +182,11 @@ export function NumberRow({
       {canManage && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <IconButton label={`More for ${name}`} className="touch-target max-sm:-mt-1 max-sm:self-start">
+            <IconButton
+              label={`More for ${name}`}
+              data-menu-of={n.id}
+              className="touch-target max-sm:-mt-1 max-sm:self-start"
+            >
               <Ellipsis className="h-4 w-4" />
             </IconButton>
           </DropdownMenuTrigger>

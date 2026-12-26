@@ -55,8 +55,13 @@ export function ConfirmDialog({
           <Button variant="outline" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button variant={harmless ? 'default' : 'destructive'} disabled={pending} onClick={onConfirm}>
-            {action}
+          <Button
+            variant={harmless ? 'default' : 'destructive'}
+            className="min-w-0 flex-initial"
+            busy={pending}
+            onClick={onConfirm}
+          >
+            <span className="cut">{action}</span>
           </Button>
         </DialogFooter>
       </DialogContent>

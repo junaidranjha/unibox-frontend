@@ -85,7 +85,7 @@ export default function SignupPage(): JSX.Element {
               {apiErrorMessage(signup.error, `${APP_NAME} cannot be reached. Check your internet connection.`, SERVER_PROBLEM)}
             </p>
           )}
-          <Button type="submit" size="lg" className="w-full" disabled={signup.isPending}>
+          <Button type="submit" size="lg" className="w-full" busy={signup.isPending}>
             {signup.isPending ? 'Creating…' : 'Create workspace'}
           </Button>
           <p className="text-center text-sm text-muted-foreground">

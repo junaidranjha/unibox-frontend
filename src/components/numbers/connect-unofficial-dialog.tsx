@@ -17,9 +17,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
+import { Problem } from '@/components/ui/problem';
 import { numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { phoneWithCountry, required } from '@/lib/forms';
+import { useFocusOnMount } from '@/lib/hooks/use-focus-on-mount';
 import { useNumberName, useNumbers } from '@/lib/hooks/use-inbox-data';
 import { numberName } from '@/lib/number-name';
 import { phoneWith } from '@/lib/phone-app';
@@ -44,6 +46,7 @@ export function ConnectUnofficialDialog({ open, onOpenChange, number }: Props): 
   const [added, setAdded] = useState<WhatsAppNumber | null>(null);
   const numbers = useNumbers().data;
   const linking = number ?? added;
+  const title = useFocusOnMount<HTMLHeadingElement>(!!added);
 
   const close = (): void => {
     setAdded(null);
@@ -54,7 +57,9 @@ export function ConnectUnofficialDialog({ open, onOpenChange, number }: Props): 
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{number ? `Connect ${numberName(number, numbers)}` : 'Connect with a QR code'}</DialogTitle>
+          <DialogTitle ref={title} tabIndex={-1} className="outline-none">
+            {number ? `Connect ${numberName(number, numbers)}` : 'Connect with a QR code'}
+          </DialogTitle>
           <DialogDescription>
             {number
               ? `Use the phone ${phoneWith(number) ?? 'that uses this number'}. All its chats stay here.`
@@ -87,11 +92,14 @@ function NewNumber({
       void qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
       onAdded(number);
     },
-    onError: (err) => toast.error(apiErrorMessage(err, 'The number was not added. Try again.')),
   });
 
   return (
-    <form className="space-y-3" onSubmit={form.handleSubmit((v) => connect.mutate(v))}>
+    <form
+      className="space-y-3"
+      onChange={() => connect.isError && connect.reset()}
+      onSubmit={form.handleSubmit((v) => connect.mutate(v))}
+    >
       <Field
         id="displayName"
         label="Name for your team"
@@ -108,11 +116,12 @@ function NewNumber({
         error={errors.displayPhone?.message}
         {...form.register('displayPhone')}
       />
+      {connect.error && <Problem>{apiErrorMessage(connect.error, 'The number was not added. Try again.')}</Problem>}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={connect.isPending}>
+        <Button type="submit" busy={connect.isPending}>
           {connect.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
           Continue
         </Button>
@@ -227,7 +236,7 @@ function LinkPhone({
         )}
       </div>
       <DialogFooter className="sm:justify-between">
-        <Button variant="ghost" disabled={!qr || pairing.isPending} onClick={() => pairing.mutate()}>
+        <Button variant="ghost" disabled={!qr} busy={pairing.isPending} onClick={() => pairing.mutate()}>
           {pairingCode ? 'Get a new code' : 'Can’t scan? Get a code to type'}
         </Button>
         <Button variant="outline" onClick={onClose}>

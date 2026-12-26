@@ -219,6 +219,30 @@ button.menu-item:is(:hover, :focus-visible) { background: var(--brand); color: v
 .attachment b { font-weight: 600; }
 .attachment small { font-size: 11px; }
 
+.shared { display: flex; align-items: flex-start; gap: 9px; min-width: 200px; margin-bottom: 4px; }
+/* Beside “Open map”, which is short. */
+.shared[data-place] + .bubble-time { margin-top: -21px; }
+.shared:not([data-place]) + .bubble-time { margin-top: -2px; }
+.shared + .shared { margin-top: 8px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+.shared > svg { width: 20px; height: 20px; flex: none; }
+.shared b { display: block; font-weight: 600; }
+.shared a, .shared-more { display: inline-flex; align-items: center; min-height: 28px; font-size: 13px; font-weight: 500; }
+.shared-more { text-decoration: underline; text-underline-offset: 2px; }
+.shared-phone { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* A card without a name begins with the number: its first line goes next to the icon. */
+.shared-phone:first-child { margin-top: -4px; }
+.shared-phone .icon-button { margin-right: -6px; color: inherit; }
+.shared-phone .icon-button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.bubble code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; white-space: pre-wrap; }
+
+/* On the edge of the bubble above, which it belongs to. */
+.reactions {
+  z-index: 1; display: flex; align-items: center; align-self: flex-start; gap: 3px; height: 22px; margin: -5px 0 3px 12px; padding: 0 6px;
+  border-radius: 11px; background: var(--control); box-shadow: var(--shadow-lift); font-size: 13px; line-height: 1;
+}
+.reactions[data-out] { align-self: flex-end; margin: -5px 12px 3px 0; }
+.reactions .digits { font-size: 11px; color: var(--soft); }
+
 .voice { display: flex; align-items: center; gap: 9px; width: 240px; max-width: 100%; margin: 2px 0; }
 .voice button {
   display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%;
@@ -364,7 +388,9 @@ button.group + button.group { margin-top: 6px; }
   .failure button { min-height: 40px; margin: -11px 0; }
   .voice button { width: 40px; height: 40px; }
   .voice input { height: 40px; }
-  a.attachment { min-height: 40px; }
+  a.attachment, .shared a, .shared-more { min-height: 40px; }
+  .shared[data-place] + .bubble-time { margin-top: -27px; }
+  .shared-phone:first-child { margin-top: -10px; }
   [data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-button] { height: 40px; border-radius: 20px; }
   .touch-target { min-width: 44px; min-height: 44px; border-radius: 22px; }
   .notice .pill { height: 44px; padding: 0 16px; border-radius: 22px; }

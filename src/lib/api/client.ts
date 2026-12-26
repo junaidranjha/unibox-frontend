@@ -4,7 +4,7 @@ import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig 
 import { useAuthStore } from '@/lib/stores/auth.store';
 import type { AuthResponse, AuthTokens, Member } from '@/types/api';
 import { isSameSession, tokenExpiresWithin, tokenStore } from './tokens';
-import { apiErrorStatus } from './errors';
+import { apiErrorCode, apiErrorStatus } from './errors';
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
@@ -24,8 +24,8 @@ api.interceptors.request.use((config) => {
 });
 
 /** Clearing the store also clears cached data (see Providers) and sends the user to /login. */
-function endSession(): void {
-  useAuthStore.getState().clear('expired');
+function endSession(err?: unknown): void {
+  useAuthStore.getState().clear(apiErrorCode(err) === 'WORKSPACE_DELETED' ? 'workspace-closed' : 'expired');
 }
 
 let checkedAt = 0;
@@ -74,7 +74,7 @@ async function refreshAccess(stale: string): Promise<string | null> {
     if (replaced()) return tokenOfSameSession(tokenStore.get(), stale);
     const status = apiErrorStatus(err);
     if (status === 400 || status === 401 || status === 403) {
-      endSession();
+      endSession(err);
       return null;
     }
     throw err; // network or server trouble says nothing about the session, so keep it

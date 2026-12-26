@@ -46,7 +46,7 @@ export function RenameNumberDialog({ number, onClose }: { number: WhatsAppNumber
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!name.trim() || save.isPending}>
+            <Button type="submit" disabled={!name.trim()} busy={save.isPending}>
               Save
             </Button>
           </DialogFooter>

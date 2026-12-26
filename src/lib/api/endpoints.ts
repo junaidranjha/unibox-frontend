@@ -28,6 +28,10 @@ export interface PublicConfig {
     metaAppId: string;
     graphApiVersion: string;
   };
+  /** Adding a number with IDs and a token from Meta. Missing from a backend that always allows it. */
+  metaDetails?: {
+    enabled: boolean;
+  };
   /** Numbers that stay in the WhatsApp Business app on the phone. */
   coexistence: {
     enabled: boolean;

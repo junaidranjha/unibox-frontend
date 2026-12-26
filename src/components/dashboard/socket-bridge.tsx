@@ -24,6 +24,7 @@ export function SocketBridge(): null {
 
   useEffect(() => {
     const onFocus = (): void => void refreshRole();
+    onFocus(); // the saved role can be from days ago
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, []);

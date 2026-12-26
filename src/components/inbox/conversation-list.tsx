@@ -193,7 +193,7 @@ export function ConversationList(): JSX.Element {
     : noNumbers
       ? isManager(viewer)
         ? ['No numbers yet', 'Connect a WhatsApp number and its chats appear here.']
-        : ['No numbers yet', 'Ask an admin to give you a number. Its chats then appear here.']
+        : ['No numbers yet', 'Ask an owner or admin to give you one: in Numbers, they press “…” next to it, then “Choose who can use it”. Its chats then appear here.']
     : number && scope === 'all'
       ? ['No chats yet', `New messages to ${numberTitle} appear here.`]
       : NOTHING[scope];

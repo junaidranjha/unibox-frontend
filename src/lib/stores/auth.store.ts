@@ -4,7 +4,9 @@ import { create } from 'zustand';
 import type { AuthTokens, SessionUser } from '@/types/api';
 import { tokenStore } from '@/lib/api/tokens';
 
-type Ending = 'signed-out' | 'expired' | 'workspace-deleted' | 'account-deleted';
+type Ending = 'signed-out' | 'expired' | 'workspace-deleted' | 'workspace-closed' | 'account-deleted';
+/** Known for sure, so they replace a reason that was only guessed from a refused request. */
+const CERTAIN: Ending[] = ['workspace-deleted', 'workspace-closed', 'account-deleted'];
 
 interface AuthState {
   user: SessionUser | null;
@@ -34,8 +36,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     tokenStore.clear();
     // The first reason counts, because requests that fail after signing out also end up here. But
     // deleting ends the session on the server, which can reach us before the answer does.
-    const certain = why === 'workspace-deleted' || why === 'account-deleted';
-    set((s) => ({ user: null, hydrated: true, ended: s.user || certain ? why : s.ended }));
+    set((s) => ({ user: null, hydrated: true, ended: s.user || CERTAIN.includes(why) ? why : s.ended }));
   },
   hydrate: () => {
     const user = tokenStore.getUser();

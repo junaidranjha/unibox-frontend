@@ -27,11 +27,12 @@ export const isPicture = (message: ShownMessage): boolean =>
 
 interface Props {
   message: ShownMessage & { type: MediaType };
+  onPhone: boolean;
   /** Resolves to a newly signed link, or null if there is none. */
   getNewUrl: (messageId: string) => Promise<string | null>;
 }
 
-export function MessageMedia({ message, getNewUrl }: Props): JSX.Element {
+export function MessageMedia({ message, onPhone, getNewUrl }: Props): JSX.Element {
   // Keep showing our own copy after the server has the file, so the picture does not flash.
   const [file] = useState(message.outgoing?.file);
   const local = useObjectUrl(file);
@@ -41,10 +42,10 @@ export function MessageMedia({ message, getNewUrl }: Props): JSX.Element {
   if (message.mediaUrl) {
     return <Media message={message} src={resolveMediaUrl(message.mediaUrl)} getNewUrl={getNewUrl} />;
   }
-  return <Arriving message={message} />;
+  return <Arriving message={message} onPhone={onPhone} />;
 }
 
-function Arriving({ message }: { message: Props['message'] }): JSX.Element {
+function Arriving({ message, onPhone }: Pick<Props, 'message' | 'onPhone'>): JSX.Element {
   const left = (): number =>
     message.direction === 'INBOUND' ? ARRIVING_MS - (Date.now() - new Date(message.createdAt).getTime()) : 0;
   const [waiting, setWaiting] = useState(() => left() > 0);
@@ -54,7 +55,12 @@ function Arriving({ message }: { message: Props['message'] }): JSX.Element {
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the message's time never changes
   }, [waiting]);
-  return <Missing message={message} hint={waiting ? 'Loading…' : 'Open it in WhatsApp on your phone'} />;
+  const elsewhere = onPhone
+    ? 'Open it in WhatsApp on your phone'
+    : message.direction === 'INBOUND'
+      ? 'It did not arrive here. Ask them to send it again.'
+      : 'This file is not available here';
+  return <Missing message={message} hint={waiting ? 'Loading…' : elsewhere} />;
 }
 
 function Missing({ message, hint }: { message: Props['message']; hint: string }): JSX.Element {
@@ -70,7 +76,7 @@ function Missing({ message, hint }: { message: Props['message']; hint: string })
   );
 }
 
-function Media({ message, src, getNewUrl }: Props & { src: string }): JSX.Element {
+function Media({ message, src, getNewUrl }: Omit<Props, 'onPhone'> & { src: string }): JSX.Element {
   // Links are re-signed on every fetch. Keep the first one while it works, so that a refetch
   // does not reload images or interrupt playback.
   const [url, setUrl] = useState(src);

@@ -72,6 +72,8 @@ export const DialogContent = forwardRef<
         className={cn(
           // The animation replaces the transform that centres it, so it needs the same offset.
           'data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-1/2 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-1/2',
+          // Names without spaces wrap, or they would push the buttons out of sight.
+          'grid-cols-[minmax(0,1fr)] [overflow-wrap:anywhere]',
           'fixed left-[50%] top-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl bg-background p-5 [box-shadow:var(--float)] duration-150 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
           className,
         )}
