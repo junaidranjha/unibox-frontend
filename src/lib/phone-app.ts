@@ -3,13 +3,13 @@ import type { PhoneApp, UnlinkReason, WhatsAppNumber } from '@/types/api';
 
 /** Words for numbers that people also use in the WhatsApp Business app on a phone. */
 
-const UNLINKED: Record<UnlinkReason, string> = {
+export const UNLINKED: Record<UnlinkReason, string> = {
   HERE: 'Disconnected here. WhatsApp Business on the phone still works.',
   PHONE_APP: 'Disconnected in WhatsApp Business on the phone.',
   PHONE_UNUSED: 'WhatsApp ended the connection because the phone was not used for about two weeks.',
   LINK_UNUSED: 'WhatsApp ended the connection because it was not used for about a month.',
   NUMBER_CHANGED: 'WhatsApp Business on the phone now uses another number.',
-  PERSONAL_APP: 'This number moved to the personal WhatsApp app. Move it back to WhatsApp Business first.',
+  PERSONAL_APP: 'This number moved to the personal WhatsApp app.',
   REREGISTERED: 'WhatsApp Business was set up again on the phone, which ended the connection.',
   META: 'Meta ended the connection.',
 };
@@ -25,7 +25,6 @@ export const phoneWith = ({ displayPhone }: Pick<WhatsAppNumber, 'displayPhone'>
   const phone = formatPhone(displayPhone);
   return phone ? `with ${phone.replaceAll(' ', '\u00a0')}` : null;
 };
-export const ANSWER_ON_PHONE = 'Answer on the phone that uses this number.';
 
 const count = (n: number, one: string, many: string): string => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 const messages = (n: number): string => count(n, 'older message', 'older messages');

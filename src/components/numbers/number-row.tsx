@@ -20,12 +20,27 @@ import { membersApi, numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { plural } from '@/lib/format';
 import { useNumberName } from '@/lib/hooks/use-inbox-data';
+import { useCanFix, useReader } from '@/lib/hooks/use-number-problems';
 import { useNow } from '@/lib/hooks/use-now';
+import {
+  doubtLine,
+  fixLabel,
+  gapLine,
+  isDoubted,
+  isWorking,
+  lastMessage,
+  outageOf,
+  sinceLine,
+  stateLabel,
+  testLabel,
+  whoActs,
+  whyLost,
+} from '@/lib/number-problems';
 import { importLine, whyUnlinked } from '@/lib/phone-app';
+import { useUiStore } from '@/lib/stores/ui.store';
 import { cn, formatPhone } from '@/lib/utils';
 import { NUMBER_COLORS, type NumberColor, type WhatsAppNumber } from '@/types/api';
 import { ProgressBar } from './connect-phone-app-dialog';
-import { canReconnect } from './reconnect-dialog';
 
 const KIND = { META: 'Meta', THREESIXTYDIALOG: '360dialog', UNOFFICIAL: 'QR code' } as const;
 const COLOR_NAMES: Record<NumberColor, string> = {
@@ -44,24 +59,24 @@ export type NumberDialog = 'reconnect' | 'rename' | 'people' | 'import' | 'disco
 export function NumberRow({
   number: n,
   canManage,
-  canLinkPhone,
   onOpen,
 }: {
   number: WhatsAppNumber;
   canManage: boolean;
-  /** Numbers next to the WhatsApp Business app can be connected right now. */
-  canLinkPhone: boolean;
   onOpen: (dialog: NumberDialog) => void;
 }): JSX.Element {
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
   const linked = n.provider === 'UNOFFICIAL';
   const { phoneApp } = n;
-  const reconnectable = canManage && canReconnect(n) && (!phoneApp || canLinkPhone);
+  const reconnectable = useCanFix()(n);
+  const reader = useReader()(n);
+  const outage = outageOf(n);
   const next = reconnectable ? 'Press Reconnect to try again.' : canManage ? undefined : 'Ask an admin to reconnect it.';
   const name = useNumberName(n);
   const now = useNow();
   const copying = phoneApp && n.isConnected ? importLine(phoneApp, now) : null;
+  const missing = n.gap && n.isConnected && n.isActive ? gapLine(n.gap, n, reader) : null;
   // Owners and admins can always use it, so only agents are counted.
   const members = useQuery({ queryKey: ['members'], queryFn: membersApi.list, enabled: canManage });
   const agents = members.data?.filter((m) => m.role === 'AGENT' && n.assignedUserIds.includes(m.userId)).length;
@@ -70,7 +85,7 @@ export function NumberRow({
     mutationFn: (body: { color?: NumberColor; isActive?: boolean }) => numbersApi.update(n.id, body),
     onSuccess: (saved) =>
       qc.setQueryData<WhatsAppNumber[]>(['whatsapp-numbers'], (all) =>
-        all?.map((x) => (x.id === saved.id ? saved : x)),
+        all?.map((x) => (x.id === saved.id ? { ...x, ...saved } : x)),
       ),
     onError: (err) => toast.error(apiErrorMessage(err, 'That was not saved. Try again.')),
     onSettled: () => qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] }),
@@ -85,6 +100,24 @@ export function NumberRow({
     },
     onError: (err) => toast.error(apiErrorMessage(err, 'Older chats could not be added. Try again.')),
   });
+
+  const setTesting = useUiStore((s) => s.setTesting);
+  const test = testLabel(n, reader);
+  const doubt = doubtLine(n, reader);
+  const buttons = (reconnectable || test) && (
+    <>
+      {reconnectable && (
+        <Button variant="outline" onClick={() => onOpen('reconnect')}>
+          {fixLabel(n)}
+        </Button>
+      )}
+      {test && (
+        <Button variant="outline" onClick={() => setTesting(n.id)}>
+          {test}
+        </Button>
+      )}
+    </>
+  );
 
   const mark = <SimMark detailed className="!h-6 !w-5" />;
   return (
@@ -135,10 +168,18 @@ export function NumberRow({
             </span>
           )}
         </div>
-        {phoneApp && n.isActive && !n.isConnected && (
+        {outage && (
+          <p className="mt-0.5 text-pretty text-xs">
+            {/* What is said about a test has its own time. */}
+            {!isDoubted(outage) && <b className="font-semibold">{sinceLine(outage, now)} </b>}
+            {whyLost(n, outage, reader)} Your chats are safe here. {whoActs(outage, reader)}
+          </p>
+        )}
+        {missing && <p className="mt-0.5 text-pretty text-xs">{missing}</p>}
+        {!outage && phoneApp && n.isActive && !n.isConnected && (
           <p className="mt-0.5 text-pretty text-xs">{whyUnlinked(phoneApp, next)}</p>
         )}
-        {n.provider === 'META' && !phoneApp && n.isActive && !n.isConnected && (
+        {!outage && n.provider === 'META' && !phoneApp && n.isActive && !n.isConnected && (
           <p className="mt-0.5 text-pretty text-xs">
             {n.metaLink === 'TOKEN_REFUSED' ? (
               <>
@@ -155,9 +196,12 @@ export function NumberRow({
         )}
         {copying && (
           <div className="mt-1 text-xs">
-            <p className={cn('digits text-pretty', copying.problem && 'font-medium text-[var(--bad)]')}>
-              {copying.text}
-            </p>
+            {/* While it brings the missed messages, the line above says so. */}
+            {!(missing && copying.busy) && (
+              <p className={cn('digits text-pretty', copying.problem && 'font-medium text-[var(--bad)]')}>
+                {copying.text}
+              </p>
+            )}
             {phoneApp?.historyState === 'RUNNING' && <ProgressBar value={phoneApp.progress} />}
             {canManage && !copying.busy && copying.hint && (
               <Button variant="outline" className="mt-2" onClick={() => onOpen('import')}>
@@ -166,19 +210,16 @@ export function NumberRow({
             )}
           </div>
         )}
-        {reconnectable && (
-          <Button variant="outline" className="mt-2 sm:hidden" onClick={() => onOpen('reconnect')}>
-            Reconnect
-          </Button>
+        {doubt ? (
+          <p className="digits mt-0.5 text-pretty text-xs font-medium">{doubt}</p>
+        ) : (
+          n.isConnected && lastMessage(n, now) && <p className="soft digits mt-0.5 text-xs">{lastMessage(n, now)}</p>
         )}
+        {buttons && <div className="mt-2 flex flex-wrap gap-2 sm:hidden">{buttons}</div>}
       </div>
 
       <NumberState number={n} className="hidden sm:flex" />
-      {reconnectable && (
-        <Button variant="outline" className="hidden sm:inline-flex" onClick={() => onOpen('reconnect')}>
-          Reconnect
-        </Button>
-      )}
+      {buttons && <div className="hidden flex-none gap-2 sm:flex">{buttons}</div>}
       {canManage && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -221,9 +262,9 @@ export function NumberRow({
 function NumberState({ number: n, className }: { number: WhatsAppNumber; className: string }): JSX.Element {
   const [text, color] = !n.isActive
     ? ['Turned off', 'var(--soft)']
-    : n.isConnected
+    : isWorking(n)
       ? ['Connected', 'var(--brand)']
-      : ['Not connected', 'var(--bad)'];
+      : [stateLabel(n), 'var(--bad)'];
   return (
     <span className={cn('items-center gap-1.5 whitespace-nowrap text-xs font-medium', className)} style={{ color }}>
       <span className="h-[7px] w-[7px] rounded-full bg-current" aria-hidden="true" />

@@ -24,6 +24,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  startOnTitle,
 } from '@/components/ui/dialog';
 import { Problem } from '@/components/ui/problem';
 import { configApi, numbersApi, type PublicConfig } from '@/lib/api/endpoints';
@@ -31,7 +32,9 @@ import { apiErrorMessage, apiErrorStatus } from '@/lib/api/errors';
 import { APP_NAME } from '@/lib/brand';
 import { useEmbeddedSignup } from '@/lib/hooks/use-embedded-signup';
 import { useNumberName, useNumbers } from '@/lib/hooks/use-inbox-data';
+import { useStepFocus } from '@/lib/hooks/use-step-focus';
 import { numberName } from '@/lib/number-name';
+import { isDoubted, outageOf } from '@/lib/number-problems';
 import { importStatus, namesText, phoneWith, whyUnlinked } from '@/lib/phone-app';
 import { cn, formatPhone } from '@/lib/utils';
 import type { PhoneApp, WhatsAppNumber } from '@/types/api';
@@ -71,12 +74,7 @@ export function ConnectPhoneAppDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         // There is a lot to read before the first button, so start at the title.
-        onOpenAutoFocus={(e) => {
-          const title = (e.currentTarget as HTMLElement).querySelector('h2');
-          if (!title) return;
-          e.preventDefault();
-          title.focus();
-        }}
+        onOpenAutoFocus={startOnTitle}
       >
         {config && !phoneAppOn(config) ? (
           <Unavailable onClose={onClose} />
@@ -204,7 +202,7 @@ function Signup({
         ['whatsapp-numbers'],
         (all) =>
           all &&
-          [...all.filter((n) => n.id !== saved.id), saved].sort((a, b) =>
+          [...all.filter((n) => n.id !== saved.id), { ...all.find((n) => n.id === saved.id), ...saved }].sort((a, b) =>
             a.createdAt.localeCompare(b.createdAt),
           ),
       );
@@ -220,6 +218,16 @@ function Signup({
       void qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
     }
   }
+
+  const outage = number ? outageOf(number) : null;
+  const [isUnproven] = useState(isDoubted(outage));
+  const why = !number?.phoneApp
+    ? `You keep the app and your number. One-to-one chats also work in ${APP_NAME}. Groups and calls stay on your phone.`
+    : outage?.cause === 'ACCESS'
+      ? 'Meta no longer accepts our access. Sign in at Meta to give it again. Your chats are safe here.'
+      : isUnproven
+        ? 'It looks connected, but a test message did not arrive. Your chats are safe here.'
+        : whyUnlinked(number.phoneApp);
 
   const heading = (text: string, below?: string): JSX.Element => (
     <DialogHeader>
@@ -237,10 +245,22 @@ function Signup({
       return (
         <>
           {heading(
-            number ? `Reconnect ${numberName(number, numbers)}` : 'Use it next to WhatsApp Business on your phone',
-            number?.phoneApp
-              ? `${whyUnlinked(number.phoneApp)}${phoneWith(number) ? ` Use the phone ${phoneWith(number)}.` : ''}`
-              : `You keep the app and your number. One-to-one chats also work in ${APP_NAME}. Groups and calls stay on your phone.`,
+            number
+              ? `${outage?.cause === 'ACCESS' ? 'Renew access for' : 'Reconnect'} ${numberName(number, numbers)}`
+              : 'Use it next to WhatsApp Business on your phone',
+            `${why}${number && phoneWith(number) ? ` Use the phone ${phoneWith(number)}.` : ''}`,
+          )}
+          {isUnproven && (
+            <p className="text-pretty text-sm">
+              <b className="font-semibold">First disconnect it on that phone.</b> Open WhatsApp Business, then Settings,
+              Account, Business Platform.
+            </p>
+          )}
+          {number && (
+            <p className="text-pretty text-sm">
+              <b className="font-semibold">Choose to share your chats in Meta’s window.</b> Then the messages you missed
+              can come here too.
+            </p>
           )}
           {number ? (
             <details className="group/more text-[13px]">
@@ -331,7 +351,9 @@ function Signup({
             `${numberName(step.saved, numbers)} is connected`,
             number && number.id !== step.saved.id
               ? `You chose another phone, ${formatPhone(step.saved.displayPhone)}, so it was added as a new number. ${numberName(number, numbers)} is still not connected.`
-              : 'New messages arrive here and on your phone from now on.',
+              : isUnproven
+                ? 'It stays marked red until a message arrives. Send a test message to be sure.'
+                : 'New messages arrive here and on your phone from now on.',
           )}
           <ImportPanel id={step.saved.id} />
           <p className="soft text-pretty text-[13px]">
@@ -551,15 +573,4 @@ function Fact({
       </div>
     </section>
   );
-}
-
-/** When a step replaces another, the keyboard and screen readers go to its title. */
-function useStepFocus(step: unknown): React.RefObject<HTMLHeadingElement | null> {
-  const title = useRef<HTMLHeadingElement>(null);
-  const shown = useRef(step);
-  useEffect(() => {
-    if (shown.current !== step) title.current?.focus();
-    shown.current = step;
-  }, [step]);
-  return title;
 }

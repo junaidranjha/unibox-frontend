@@ -11,8 +11,10 @@ import { colorOf, LogoMark, NumberName, SimMark } from '@/components/ui/number-m
 import { PersonAvatar } from '@/components/ui/person-avatar';
 import { authApi } from '@/lib/api/endpoints';
 import { tokenStore } from '@/lib/api/tokens';
-import { plural } from '@/lib/format';
-import { canSend, useCounts, useNumbers } from '@/lib/hooks/use-inbox-data';
+import { momentOf, plural } from '@/lib/format';
+import { useCounts, useNumbers } from '@/lib/hooks/use-inbox-data';
+import { useReader } from '@/lib/hooks/use-number-problems';
+import { isWorking, stateLabel, testState } from '@/lib/number-problems';
 import { useDismiss } from '@/lib/hooks/use-dismiss';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
@@ -132,7 +134,19 @@ function NumberRow({ number }: { number: WhatsAppNumber }): JSX.Element {
   const unread = useCounts()?.unreadByNumber[number.id] ?? 0;
   const inInbox = pathname.startsWith('/inbox');
   const chosen = inInbox && numberFilter === number.id;
-  const working = canSend(number);
+  const working = number.isActive && isWorking(number);
+  const reader = useReader()(number);
+  const test = testState(number, reader);
+  /** Something about it is not sure, so that is said instead of its phone number. */
+  const doubt = !working
+    ? null
+    : test === 'waiting'
+      ? 'Testing…'
+      : test === 'ask'
+        ? 'Test: your answer'
+        : number.quiet
+          ? `Nothing since ${momentOf(number.quiet.since, reader.now)}`
+          : null;
 
   function choose(): void {
     setNumberFilter(chosen ? null : number.id);
@@ -151,12 +165,14 @@ function NumberRow({ number }: { number: WhatsAppNumber }): JSX.Element {
     >
       <SimMark detailed />
       <span className="min-w-0 flex-1 leading-[1.3]">
-        <NumberName number={number} phoneShown={working ? 'always' : undefined} />
-        {working ? (
+        <NumberName number={number} phoneShown={working && !doubt ? 'always' : undefined} />
+        {doubt ? (
+          <small className="cut text-[11px] font-semibold">{doubt}</small>
+        ) : working ? (
           <small className="cut soft digits text-[11px]">{formatPhone(number.displayPhone)}</small>
         ) : (
           <small className={cn('cut text-[11px] font-semibold', number.isActive ? 'text-[var(--bad)]' : 'soft')}>
-            {number.isActive ? 'Not connected' : 'Turned off'}
+            {number.isActive ? stateLabel(number) : 'Turned off'}
           </small>
         )}
       </span>

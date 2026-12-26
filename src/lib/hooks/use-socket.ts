@@ -15,12 +15,13 @@ import {
   type ConversationPages,
 } from '@/lib/api/conversations';
 import { contactName } from '@/lib/format';
+import { numberName } from '@/lib/number-name';
 import { putMessage, reportFailure } from '@/lib/outbox';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { useConnectionStore } from '@/lib/stores/connection.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { cancelUndo, givenToast } from '@/lib/undo';
-import type { Conversation, Message, Note } from '@/types/api';
+import type { Conversation, Message, Note, WhatsAppNumber } from '@/types/api';
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'http://localhost:4000';
 
@@ -53,7 +54,7 @@ export function signalTyping(conversationId: string): void {
 /** Events sent while we were away are never replayed, so ask for the current state instead. */
 function refetchInbox(qc: QueryClient): void {
   refetchLists(qc);
-  for (const key of ['conversation', 'messages', 'notes', 'whatsapp-numbers']) {
+  for (const key of ['conversation', 'messages', 'notes', 'gaps', 'whatsapp-numbers']) {
     refetchLatest(qc, [key]);
   }
 }
@@ -249,8 +250,18 @@ export function useSocket(): void {
     socket.on('number.updated', () => {
       // It may have been added, removed, or given to or taken from this person, with its chats. Or
       // older messages were copied from its phone, also into the open chat.
-      for (const key of ['whatsapp-numbers', 'conversation', 'messages', 'mentionable']) refetchLatest(qc, [key]);
+      for (const key of ['whatsapp-numbers', 'conversation', 'messages', 'gaps', 'mentionable']) refetchLatest(qc, [key]);
       refetchLists(qc);
+    });
+
+    socket.on('number.asked', ({ numberId, askedByName }: { numberId: string; askedByName: string }) => {
+      const numbers = qc.getQueryData<WhatsAppNumber[]>(['whatsapp-numbers']);
+      const number = numbers?.find((n) => n.id === numberId);
+      toast.message(`${askedByName} asks you to look at ${number ? numberName(number, numbers) : 'a number'}`, {
+        id: `asked-${numberId}`,
+        duration: 15_000,
+        action: { label: 'Open Numbers', onClick: () => router.push('/numbers') },
+      });
     });
 
     socket.on('conversation.hidden', ({ conversationId }: { conversationId: string }) => {

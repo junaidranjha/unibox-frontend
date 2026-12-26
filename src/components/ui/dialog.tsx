@@ -36,6 +36,14 @@ function openerOf(focused: Element | null): HTMLElement | null {
   return button ?? (focused as HTMLElement | null);
 }
 
+/** For `onOpenAutoFocus`, where the first button is not the first thing to know. The title needs a tabIndex. */
+export function startOnTitle(e: Event): void {
+  const title = (e.currentTarget as HTMLElement).querySelector('h2');
+  if (!title) return;
+  e.preventDefault();
+  title.focus();
+}
+
 export const DialogContent = forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {

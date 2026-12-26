@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { ConversationList } from '@/components/inbox/conversation-list';
 import { HandOverDialog } from '@/components/inbox/hand-over-dialog';
 import { MessageThread } from '@/components/inbox/message-thread';
+import { NumberStrip } from '@/components/inbox/number-strip';
 import { PersonPicker } from '@/components/inbox/person-picker';
 import { useBackToList } from '@/lib/hooks/use-back-to-list';
 import { useNumbers } from '@/lib/hooks/use-inbox-data';
@@ -25,22 +26,25 @@ export default function InboxPage(): JSX.Element {
   }, [fitWindow]);
 
   return (
-    <div className="inbox relative flex min-h-0 flex-1" data-open={openId ? '' : undefined}>
-      <ConversationList />
-      {openId ? (
-        <MessageThread key={openId} conversationId={openId} />
-      ) : (
-        <section className="chat items-center justify-center">
-          {!noNumbers && (
-            <div className="nothing">
-              <b className="!text-[17px]">Choose a chat</b>
-              Pick one from the list to read and reply.
-            </div>
-          )}
-        </section>
-      )}
-      <PersonPicker />
-      <HandOverDialog />
-    </div>
+    <>
+      <NumberStrip />
+      <div className="inbox relative flex min-h-0 flex-1" data-open={openId ? '' : undefined}>
+        <ConversationList />
+        {openId ? (
+          <MessageThread key={openId} conversationId={openId} />
+        ) : (
+          <section className="chat items-center justify-center">
+            {!noNumbers && (
+              <div className="nothing">
+                <b className="!text-[17px]">Choose a chat</b>
+                Pick one from the list to read and reply.
+              </div>
+            )}
+          </section>
+        )}
+        <PersonPicker />
+        <HandOverDialog />
+      </div>
+    </>
   );
 }

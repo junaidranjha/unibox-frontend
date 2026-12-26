@@ -1,4 +1,4 @@
-import type { ConversationAssignmentInfo, Message, Note } from '@/types/api';
+import type { ChatGap, ConversationAssignmentInfo, Message, Note } from '@/types/api';
 import type { OutgoingMessage } from './stores/inbox.store';
 
 /** A message as shown: from the server, or our own copy while it is on its way. */
@@ -12,6 +12,8 @@ export type TimelineItem =
   | { kind: 'event'; key: string; message: ShownMessage }
   /** Somebody gave the chat to the person who has it now. */
   | { kind: 'given'; key: string; given: ConversationAssignmentInfo }
+  /** The number did not work for a while. */
+  | { kind: 'gap'; key: string; gap: ChatGap }
   | {
       kind: 'message';
       key: string;
@@ -61,21 +63,29 @@ export function buildTimeline(input: {
   hasOlder: boolean;
   notes: Note[];
   outbox: OutgoingMessage[];
+  gaps: ChatGap[];
   assignment: ConversationAssignmentInfo | null | undefined;
   userId: string | undefined;
 }): TimelineItem[] {
-  const { messages, hasOlder, notes, outbox, assignment, userId } = input;
+  const { messages, hasOlder, notes, outbox, gaps, assignment, userId } = input;
   const oldest = messages[0]?.createdAt;
   // Older notes appear together with the messages around them.
-  const shownNotes = hasOlder && oldest ? notes.filter((n) => n.createdAt >= oldest) : notes;
-  const given =
-    assignment?.givenByName && !(hasOlder && oldest && assignment.assignedAt < oldest) ? assignment : null;
+  const isLoaded = (at: string): boolean => !hasOlder || !oldest || at >= oldest;
+  const shownNotes = notes.filter((n) => isLoaded(n.createdAt));
+  const given = assignment?.givenByName && isLoaded(assignment.assignedAt) ? assignment : null;
   const known = new Set(messages.map((m) => m.clientId).filter(Boolean));
 
-  const entries: { at: string; message?: ShownMessage; note?: Note; given?: ConversationAssignmentInfo }[] = [
+  const entries: {
+    at: string;
+    message?: ShownMessage;
+    note?: Note;
+    given?: ConversationAssignmentInfo;
+    gap?: ChatGap;
+  }[] = [
     ...messages.map((message) => ({ at: message.createdAt, message })),
     ...shownNotes.map((note) => ({ at: note.createdAt, note })),
     ...(given ? [{ at: given.assignedAt, given }] : []),
+    ...gaps.filter((g) => isLoaded(g.to)).map((gap) => ({ at: gap.to, gap })),
   ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   // Always last: this computer's clock may differ from the server's.
   for (const m of outbox) {
@@ -96,13 +106,15 @@ export function buildTimeline(input: {
 
   const items: TimelineItem[] = [];
   let day = '';
-  entries.forEach(({ at, message, note, given }, i) => {
+  entries.forEach(({ at, message, note, given, gap }, i) => {
     if (dayOf(at) !== day) {
       day = dayOf(at);
       items.push({ kind: 'day', key: `day-${day}`, at });
     }
     if (given) {
       items.push({ kind: 'given', key: `given-${at}`, given });
+    } else if (gap) {
+      items.push({ kind: 'gap', key: `gap-${gap.id}`, gap });
     } else if (note) {
       items.push({ kind: 'note', key: note.id, note });
     } else if (message && isCall(message)) {

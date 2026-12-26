@@ -20,6 +20,7 @@ import { apiErrorMessage } from '@/lib/api/errors';
 import { APP_NAME } from '@/lib/brand';
 import { useFocusOnMount } from '@/lib/hooks/use-focus-on-mount';
 import { useNumberName, useNumbers } from '@/lib/hooks/use-inbox-data';
+import { isDoubted, outageOf } from '@/lib/number-problems';
 import { formatPhone } from '@/lib/utils';
 import type { MetaProblem, WhatsAppNumber } from '@/types/api';
 import { MetaDetailsHelp } from './meta-details-help';
@@ -94,6 +95,8 @@ export function FinishWithMeta({
   const [asksToken, setAsksToken] = useState<TokenProblem | null>();
   // It worked until Meta stopped accepting its token, so this is not the end of adding it.
   const [worked] = useState(given.metaLink === 'TOKEN_REFUSED');
+  // It looked connected all the time, and only a message can show that it works again.
+  const [isUnproven] = useState(isDoubted(outageOf(given)));
 
   const check = useMutation({
     mutationFn: async (accessToken: string) => {
@@ -109,7 +112,7 @@ export function FinishWithMeta({
     started.current = true;
   }, [checkNow]);
 
-  const connected = check.data?.connected || number.isConnected;
+  const connected = check.data?.connected || (number.isConnected && !isUnproven);
   const problem = connected ? undefined : (check.data?.problem as MetaProblem | undefined);
   const refused = problem && problem !== 'UNCONFIRMED' ? problem : undefined;
   if (problem && asksToken !== (refused ?? null)) setAsksToken(refused ?? null);
@@ -125,14 +128,20 @@ export function FinishWithMeta({
     <>
       <DialogHeader>
         <DialogTitle ref={title} tabIndex={-1} className="outline-none">
-          {connected ? `${name} is connected` : `${worked ? 'Reconnect' : 'Finish connecting'} ${name}`}
+          {connected
+            ? `${name} is connected${isUnproven ? ' again' : ''}`
+            : `${worked ? 'Renew access for' : isUnproven ? 'Reconnect' : 'Finish connecting'} ${name}`}
         </DialogTitle>
         <DialogDescription>
           {connected
-            ? 'New messages arrive in the inbox from now on.'
+            ? isUnproven
+              ? 'It stays marked red until a message arrives. Send a test message to be sure.'
+              : 'New messages arrive in the inbox from now on.'
             : worked
               ? `${asksToken === null ? 'The new token is saved.' : 'It needs a new access token from Meta.'} All its chats stay here.`
-              : 'The number is saved. Meta must also send its messages here.'}
+              : isUnproven
+                ? 'We ask Meta again to send its messages here. All its chats stay here.'
+                : 'The number is saved. Meta must also send its messages here.'}
         </DialogDescription>
       </DialogHeader>
       <form
@@ -156,7 +165,7 @@ export function FinishWithMeta({
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Asking Meta…
             </p>
           )}
-          {!check.isPending && connected && !worked && (
+          {!check.isPending && connected && !worked && !isUnproven && (
             <p className="text-pretty">
               <b className="font-semibold">Next:</b> to let agents answer its chats, press “…” next to the number, then
               “Choose who can use it”.

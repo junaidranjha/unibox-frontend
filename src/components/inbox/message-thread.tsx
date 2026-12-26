@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronLeft, PanelRight, RotateCcw, UserCheck } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, PanelRight, RotateCcw, UserCheck, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ReconnectDialog } from '@/components/numbers/reconnect-dialog';
@@ -17,20 +17,21 @@ import { fetchLatest, fetchMessage, loadOlder, messagesKey } from '@/lib/api/mes
 import { clockTime, contactName, dayTitle, firstName, isUnnamed } from '@/lib/format';
 import { useConversationActions } from '@/lib/hooks/use-conversation-actions';
 import { useFileDrop } from '@/lib/hooks/use-file-drop';
-import { canSend, useCounts, useNumbers } from '@/lib/hooks/use-inbox-data';
+import { useFocusWhenLost } from '@/lib/hooks/use-focus-when-lost';
+import { useCounts, useNumbers } from '@/lib/hooks/use-inbox-data';
 import { useNow } from '@/lib/hooks/use-now';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { useUiStore } from '@/lib/stores/ui.store';
 import { numberName } from '@/lib/number-name';
-import { ANSWER_ON_PHONE } from '@/lib/phone-app';
+import { canSend, gapEvent, whyNotSent } from '@/lib/number-problems';
 import { buildTimeline } from '@/lib/timeline';
 import { attachFile } from '@/lib/upload';
 import { formatPhone } from '@/lib/utils';
 import { givenToast } from '@/lib/undo';
 import type { Conversation, ConversationAssignmentInfo } from '@/types/api';
 import { AssignmentControl } from './assignment-control';
-import { Composer } from './composer';
+import { Composer, focusChat } from './composer';
 import { isManager } from './conversation-menu';
 import { DetailsPanel } from './details-panel';
 import { CallEvent, MessageBubble, TeamNote } from './message-bubble';
@@ -42,6 +43,7 @@ const TOOLBAR = 52;
 
 export function MessageThread({ conversationId }: { conversationId: string }): JSX.Element {
   const [reconnecting, setReconnecting] = useState(false);
+  const focusIfLost = useFocusWhenLost(focusChat);
   const detailsOpen = useUiStore((s) => s.details);
   const numbers = useNumbers();
 
@@ -93,7 +95,15 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
         {drop.dropping && <div className="drop-zone">Drop a file to add it to your reply</div>}
       </section>
       {detailsOpen && <DetailsPanel conversation={conv.data} related={related.data ?? []} />}
-      {reconnecting && number && <ReconnectDialog number={number} onClose={() => setReconnecting(false)} />}
+      {reconnecting && number && (
+        <ReconnectDialog
+          number={number}
+          onClose={() => {
+            setReconnecting(false);
+            focusIfLost(); // its button is gone when it worked
+          }}
+        />
+      )}
     </>
   );
 }
@@ -229,6 +239,10 @@ function Messages({
     queryKey: ['notes', conversationId],
     queryFn: () => conversationsApi.notes(conversationId),
   });
+  const gaps = useQuery({
+    queryKey: ['gaps', conversationId],
+    queryFn: () => conversationsApi.gaps(conversationId),
+  });
   const mentionable = useQuery({
     queryKey: ['mentionable', conversationId],
     queryFn: () => conversationsApi.mentionable(conversationId),
@@ -249,10 +263,11 @@ function Messages({
         hasOlder: messages.data?.hasOlder ?? false,
         notes: notes.data ?? [],
         outbox: allOutgoing.filter((m) => m.conversationId === conversationId),
+        gaps: gaps.data ?? [],
         assignment: conversation.assignment,
         userId: viewer?.id,
       }),
-    [messages.data, notes.data, allOutgoing, conversationId, conversation.assignment, viewer?.id],
+    [messages.data, notes.data, gaps.data, allOutgoing, conversationId, conversation.assignment, viewer?.id],
   );
 
   // ---------- scrolling ----------
@@ -294,7 +309,7 @@ function Messages({
     const before = lastSeen.current;
     lastSeen.current = lastItem?.key ?? '';
     if (!before || !lastItem || lastItem.key === before) return;
-    if (!atEnd.current && lastItem.kind !== 'given') setHasNew(true);
+    if (!atEnd.current && !['given', 'gap'].includes(lastItem.kind)) setHasNew(true);
     if (lastItem.kind === 'message' && lastItem.message.direction === 'INBOUND') {
       setAnnounced(`${customer}: ${lastItem.message.text ?? lastItem.message.label ?? 'New message'}`);
     }
@@ -343,12 +358,12 @@ function Messages({
   const blocked = canSend(number)
     ? conversation.canReply
       ? null
-      : ANSWER_ON_PHONE
+      : conversation.replyBlock === 'TOO_LATE'
+        ? `You can answer again when ${firstName(customer)} writes.`
+        : `You can answer when ${firstName(customer)} writes${['NOT_SINCE', 'REFUSED'].includes(conversation.replyBlock ?? '') ? ' again' : ''}.`
     : number
       ? number.isActive
-        ? isManager(viewer)
-          ? `Reconnect ${numberName(number, numbers)} first.`
-          : `Ask an admin to reconnect ${numberName(number, numbers)}.`
+        ? whyNotSent(number, numberName(number, numbers), isManager(viewer))
         : `${numberName(number, numbers)} is turned off.`
       : null;
 
@@ -408,6 +423,12 @@ function Messages({
                   return <CallEvent key={item.key} message={item.message} />;
                 case 'given':
                   return <Given key={item.key} given={item.given} viewerId={viewer?.id} />;
+                case 'gap':
+                  return (
+                    <div key={item.key} className="event soft" data-long>
+                      <WifiOff aria-hidden /> {gapEvent(item.gap, now)}
+                    </div>
+                  );
                 case 'message':
                   return (
                     <MessageBubble

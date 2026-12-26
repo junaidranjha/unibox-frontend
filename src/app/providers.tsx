@@ -70,7 +70,7 @@ export function Providers({ children }: { children: React.ReactNode }): JSX.Elem
         {children}
         <Toaster
           position="top-right"
-          mobileOffset={{ top: 62, right: 14, left: 14 }}
+          mobileOffset={{ top: 'calc(62px + var(--strip, 0px))', right: 14, left: 14 }}
           toastOptions={{
             style: {
               background: 'var(--menu-solid)',

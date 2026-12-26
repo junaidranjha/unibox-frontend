@@ -26,5 +26,3 @@ export function useCounts(): ConversationCounts | undefined {
     staleTime: 60_000,
   }).data;
 }
-
-export const canSend = (n: WhatsAppNumber | undefined): boolean => !n || (n.isActive && n.isConnected);

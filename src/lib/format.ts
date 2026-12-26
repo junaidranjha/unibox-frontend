@@ -27,6 +27,31 @@ export function listTime(iso: string, now: number): string {
   return format(date, isSameYear(date, now) ? 'd MMM' : 'd MMM yyyy');
 }
 
+/** "14:05" today, then "yesterday, 14:05", "Tuesday, 14:05", "3 December, 14:05". For use inside a sentence. */
+export function momentOf(iso: string, now: number): string {
+  const days = differenceInCalendarDays(now, new Date(iso));
+  const day = dayTitle(iso, now).replace(/^.*, /, '');
+  return days <= 0 ? clockTime(iso) : `${days === 1 ? 'yesterday' : day}, ${clockTime(iso)}`;
+}
+
+/** A moment to come: "18:00" today, "24 December" later. */
+export function dayOrTime(iso: string, now: number): string {
+  const date = new Date(iso);
+  if (differenceInCalendarDays(date, now) <= 0) return clockTime(iso);
+  return format(date, isSameYear(date, now) ? 'd\u00a0MMMM' : 'd\u00a0MMMM yyyy');
+}
+
+/** "from 14:06 to 16:41", with the day where it is not today. */
+export function spanOf(from: string, to: string, now: number): string {
+  const sameDay = differenceInCalendarDays(new Date(from), new Date(to)) === 0;
+  const end = momentOf(to, now);
+  return `from ${momentOf(from, now)} to ${sameDay ? clockTime(to) : end.includes(', ') ? end : `today, ${end}`}`;
+}
+
+/** "Nora", "Nora or Priya", "Nora, Priya or Tom". */
+export const listOf = (names: string[], word: 'or' | 'and'): string =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1)}`;
+
 export function dayTitle(iso: string, now: number): string {
   const date = new Date(iso);
   const days = differenceInCalendarDays(now, date);

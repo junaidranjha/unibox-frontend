@@ -103,6 +103,24 @@ button.menu-item:is(:hover, :focus-visible) { background: var(--brand); color: v
 }
 .connection-lost svg { width: 14px; height: 14px; flex: none; color: var(--bad); }
 
+/* ---------- a number does not work, or works again ---------- */
+.strip { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 7px 10px 7px 16px; background: var(--side); box-shadow: 0 1px var(--line); position: relative; z-index: 5; }
+.strip > svg { flex: none; width: 17px; height: 17px; color: var(--soft); }
+.strip > p { flex: 1; min-width: 0; text-wrap: pretty; }
+.strip b { font-weight: 600; }
+.strip-buttons { display: flex; flex: none; gap: 4px; }
+.strip-buttons:empty { display: none; }
+:is(.strip, .notice) .pill[data-quiet] { background: none; box-shadow: none; }
+:is(.strip, .notice) .pill[data-quiet]:is(:hover, [data-state='open']) { background: var(--fill); }
+.strip-line, .notice-line { display: flex; align-items: center; gap: 9px; flex: none; height: 40px; text-align: left; font-weight: 600; }
+.strip-line { width: 100%; padding: 0 14px; background: var(--side); box-shadow: 0 1px var(--line); }
+.notice-line { width: calc(100% - 28px); margin: 4px auto 6px; padding: 0 12px; border-radius: 12px; background: var(--fill); }
+:is(.strip-line, .notice-line) svg { flex: none; width: 17px; height: 17px; color: var(--soft); }
+:is(.strip-line, .notice-line) .short { display: flex; flex: 1; min-width: 0; white-space: pre; }
+.short > :last-child { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+:is(.strip, .strip-line, .notice-line)[data-bad] { background: var(--bad-fill); }
+:is(.strip, .strip-line, .notice-line)[data-bad] > svg:first-child { color: var(--bad); }
+
 /* ---------- chat list ---------- */
 .chat-list { display: flex; flex: none; flex-direction: column; width: 304px; box-shadow: inset -1px 0 var(--line); }
 .search {
@@ -252,7 +270,8 @@ button.menu-item:is(:hover, :focus-visible) { background: var(--brand); color: v
 .voice input { flex: 1; min-width: 0; height: 24px; accent-color: currentColor; }
 
 .event { display: flex; align-items: center; align-self: center; gap: 7px; margin: 12px 0 4px; font-size: 12px; }
-.event svg { width: 16px; height: 16px; }
+.event svg { flex: none; width: 16px; height: 16px; }
+.event[data-long] { align-items: flex-start; max-width: 440px; text-wrap: pretty; }
 .event[data-missed] svg { color: var(--bad); }
 .delivery { align-self: flex-end; margin: 3px 6px 0; font-size: 11px; color: var(--soft); }
 .failure {
@@ -312,12 +331,16 @@ button.menu-item:is(:hover, :focus-visible) { background: var(--brand); color: v
 .mention-list { position: absolute; left: 14px; bottom: calc(100% + 6px); max-height: 210px; overflow-y: auto; }
 
 .notice { display: flex; align-items: center; gap: 11px; padding: 11px 14px; border-radius: 14px; background: var(--fill); }
-.notice:is([data-bad], [data-above]) { margin-bottom: 10px; }
+.notice[data-bad] { margin-bottom: 10px; }
 .notice[data-bad] { background: var(--bad-fill); }
 .notice > svg { width: 19px; height: 19px; flex: none; color: var(--soft); }
 .notice[data-bad] > svg { color: var(--bad); }
-.notice > :is(p, span) { flex: 1; min-width: 0; }
+.notice > :is(p, span) { flex: 1; min-width: 0; text-wrap: pretty; }
 .notice b { display: block; font-weight: 600; }
+
+/* Instead of the text box. */
+.reply-closed { padding: 8px 14px 14px; text-wrap: pretty; }
+.reply-closed b { font-weight: 600; }
 
 /* ---------- customer details ---------- */
 .details { flex: none; width: 256px; overflow-y: auto; padding: 22px 14px; background: var(--win); box-shadow: inset 1px 0 var(--line); }
@@ -337,7 +360,7 @@ button.group + button.group { margin-top: 6px; }
 .label-chip svg { width: 12px; height: 12px; }
 
 /* ---------- toasts (sonner) ---------- */
-[data-sonner-toaster][data-y-position='top'] { top: 62px; }
+[data-sonner-toaster][data-y-position='top'] { top: calc(62px + var(--strip, 0px)); } /* below the chat's toolbar */
 [data-sonner-toaster][data-x-position='right'] { right: 14px; }
 /* An open dialog switches off the page behind it, but not the notices on top. */
 [data-sonner-toast] { pointer-events: auto; }
@@ -371,6 +394,17 @@ button.group + button.group { margin-top: 6px; }
   .chat-toolbar { padding: 0 8px; }
   .chat-toolbar .pill { justify-content: center; width: 40px; padding: 0; }
   .chat-toolbar .pill svg { width: 17px; height: 17px; }
+  .strip { flex-wrap: wrap; align-items: flex-start; row-gap: 8px; padding: 10px 6px 10px 14px; }
+  .strip:not(:has(> .icon-button)) { padding-right: 14px; }
+  .strip > svg { margin-top: 1px; }
+  .strip > .icon-button { margin-block: -9px; }
+  .strip-buttons { order: 5; flex-basis: 100%; padding-left: 27px; }
+  /* Under its own line, which already has the sign. */
+  .strip[data-opened] > svg { visibility: hidden; }
+  .notice[data-wraps] { flex-wrap: wrap; row-gap: 9px; padding: 11px 12px; }
+  .notice[data-wraps] > p { flex: 1 1 calc(100% - 34px); }
+  .notice[data-wraps] > .pill { margin-left: 30px; }
+  .notice[data-wraps] > .pill + .pill { margin-left: 0; }
 }
 
 /* Fingers need more room than a mouse. Tailwind's `touch:` means the same (tailwind.config.ts). */

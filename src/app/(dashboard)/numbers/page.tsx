@@ -122,7 +122,6 @@ export default function NumbersPage(): JSX.Element {
               key={n.id}
               number={n}
               canManage={canManage}
-              canLinkPhone={phoneOn}
               onOpen={(kind) => setDialog({ kind, id: n.id })}
             />
           ))}

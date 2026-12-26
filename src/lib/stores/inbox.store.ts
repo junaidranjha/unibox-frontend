@@ -51,6 +51,8 @@ interface InboxState {
   choosing: Conversation | null;
   /** Who is writing a reply, by conversation id. */
   typing: Record<string, { userId: string; userName: string } | undefined>;
+  /** The cursor is in the reply box, so on a phone the keyboard takes half of the screen. */
+  isWriting: boolean;
   setSelected: (id: string | null) => void;
   setNumberFilter: (id: string | null) => void;
   setScope: (scope: ConversationScope) => void;
@@ -78,6 +80,7 @@ const initialState = {
   leaving: null,
   choosing: null,
   typing: {},
+  isWriting: false,
 } satisfies Partial<InboxState>;
 
 export const useInboxStore = create<InboxState>((set) => ({

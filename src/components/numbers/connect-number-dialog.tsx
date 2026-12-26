@@ -78,7 +78,7 @@ export function ConnectNumberDialog({
   );
 }
 
-function Way({
+export function Way({
   icon: Icon,
   title,
   text,

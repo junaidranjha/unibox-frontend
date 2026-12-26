@@ -1,6 +1,7 @@
 import { api } from './client';
 import type {
   AuthResponse,
+  ChatGap,
   ConnectionStatus,
   Conversation,
   ConversationCounts,
@@ -15,9 +16,12 @@ import type {
   Message,
   Note,
   NumberColor,
+  OutageCause,
+  OutageResult,
   Paginated,
   Role,
   SavedReply,
+  TestNotice,
   WhatsAppNumber,
 } from '@/types/api';
 
@@ -149,6 +153,28 @@ export const numbersApi = {
     api.post<WhatsAppNumber>(`/whatsapp-numbers/${id}/disconnect`, undefined, SLOW).then((r) => r.data),
   syncHistory: (id: string) =>
     api.post<{ started: true }>(`/whatsapp-numbers/${id}/sync-history`).then((r) => r.data),
+  /** Close the notice about a number, only for this person. `state` is the cause or result it showed. */
+  hideNotice: (id: string, body: { outageId: string; state: OutageCause | OutageResult }) =>
+    api.post<void>(`/whatsapp-numbers/${id}/outage/hide`, body).then((r) => r.data),
+  askToLook: (id: string) => api.post<void>(`/whatsapp-numbers/${id}/outage/ask`).then((r) => r.data),
+  /** Say who looks on the phone for customers who still wait. */
+  setChecker: (id: string, body: { outageId: string; userId: string }) =>
+    api.post<void>(`/whatsapp-numbers/${id}/outage/checker`, body).then((r) => r.data),
+  setChecked: (id: string, outageId: string) =>
+    api.post<void>(`/whatsapp-numbers/${id}/outage/checked`, { outageId }).then((r) => r.data),
+  /** Ask Meta now whether a blocked number can send again. The list of numbers has the answer. */
+  checkAgain: (id: string) =>
+    api.post<void>(`/whatsapp-numbers/${id}/outage/check`, undefined, SLOW).then((r) => r.data),
+  hideQuiet: (id: string, since: string) =>
+    api.post<void>(`/whatsapp-numbers/${id}/quiet/hide`, { since }).then((r) => r.data),
+  /** "I have sent it": a message from another phone, to see whether it arrives. */
+  startTest: (id: string) => api.post<void>(`/whatsapp-numbers/${id}/test`).then((r) => r.data),
+  answerTest: (id: string, testId: string, ticks: 'TWO_TICKS' | 'ONE_TICK') =>
+    api.post<void>(`/whatsapp-numbers/${id}/test/answer`, { testId, ticks }).then((r) => r.data),
+  undoTest: (id: string, testId: string) =>
+    api.post<void>(`/whatsapp-numbers/${id}/test/undo`, { testId }).then((r) => r.data),
+  hideTest: (id: string, testId: string, notice: TestNotice) =>
+    api.post<void>(`/whatsapp-numbers/${id}/test/hide`, { testId, notice }).then((r) => r.data),
 };
 
 export const conversationsApi = {
@@ -185,6 +211,7 @@ export const conversationsApi = {
     api.post<Conversation>(`/conversations/${id}/assignment`, { userId }).then((r) => r.data),
   unassign: (id: string) =>
     api.delete<Conversation>(`/conversations/${id}/assignment`).then((r) => r.data),
+  gaps: (id: string) => api.get<ChatGap[]>(`/conversations/${id}/gaps`).then((r) => r.data),
   notes: (id: string) => api.get<Note[]>(`/conversations/${id}/notes`).then((r) => r.data),
   addNote: (id: string, body: { text: string; mentionedUserIds: string[] }) =>
     api.post<Note>(`/conversations/${id}/notes`, body).then((r) => r.data),

@@ -118,8 +118,105 @@ export interface WhatsAppNumber {
    */
   metaLink?: 'RECEIVING' | 'NOT_SUBSCRIBED' | MetaProblem | null;
   phoneApp: PhoneApp | null;
+  /** When the newest message of a customer arrived. */
+  lastInboundAt: string | null;
   createdAt: string;
   assignedUserIds: string[];
+  /** Only in the list of numbers. */
+  outage?: NumberOutage | null;
+  /** Only in the list of numbers. */
+  gap?: NumberGap | null;
+  /** Only in the list of numbers. */
+  quiet?: QuietNumber | null;
+  /** Only in the list of numbers. */
+  test?: NumberTest | null;
+}
+
+/**
+ * ACCESS: Meta does not accept the access token, so nobody can send, but messages still arrive. BLOCKED:
+ * WhatsApp does not let it send, messages still arrive. TEST: connected, but a test message did not arrive.
+ * UNPROVEN: connected again after such a test, and no message has arrived yet.
+ */
+export type OutageCause = Exclude<UnlinkReason, 'HERE'> | 'ACCESS' | 'QR' | 'BLOCKED' | 'TEST' | 'UNPROVEN';
+
+/**
+ * A number that stopped working by itself. Not one that was disconnected here or never got connected. With
+ * some causes it is connected all the same.
+ */
+export interface NumberOutage {
+  id: string;
+  cause: OutageCause;
+  since: string;
+  /** BLOCKED: when it ends, if WhatsApp said so. */
+  until: string | null;
+  /** TEST and UNPROVEN: the last test that did not arrive. */
+  test: { sentAt: string; byId: string | null; byName: string | null } | null;
+  /** When somebody last asked the owners and admins to look at it. */
+  askedAt: string | null;
+  askedById: string | null;
+  askedByName: string | null;
+  /** False for an hour after somebody asked. */
+  canAsk: boolean;
+  /** This person closed the notice about it. */
+  isHidden: boolean;
+}
+
+/**
+ * What came back of the messages from when a number did not work. ALL: everything the phone has. PART: what
+ * we could get. NOT_SHARED: Meta says the chats were not shared. NOTHING: nothing came, or it stopped halfway.
+ */
+export type OutageResult = 'FETCHING' | 'ALL' | 'PART' | 'NOT_SHARED' | 'NOTHING';
+
+/** The last time a number did not work. Until somebody checked its phone, for seven days at most. */
+export interface NumberGap {
+  id: string;
+  /** Why it had stopped. */
+  cause: OutageCause;
+  /** Messages may be missing from here on. */
+  from: string;
+  to: string;
+  result: OutageResult;
+  /** Customers in this person's chats who wrote in that time, as far as we know. */
+  wrote: number;
+  /** Those of them who still wait for an answer. */
+  waiting: number;
+  /** The owner or admin who looks on the phone. Null when nobody does, or it is on no phone. */
+  checkerId: string | null;
+  checkerName: string | null;
+  isHidden: boolean;
+}
+
+/** Connected, but nothing arrives at a time when customers usually write. Only a suspicion. */
+export interface QuietNumber {
+  /** The last message that arrived. */
+  since: string;
+  /** This person closed the notice about it, not long ago. */
+  isHidden: boolean;
+}
+
+export type TestNotice = 'LATE' | 'ARRIVED';
+
+/** A test message of the last 24 hours: this person's when it still matters to them, or the last of anybody. */
+export interface NumberTest {
+  id: string;
+  /** When they said that they had sent it. */
+  sentAt: string;
+  /** After that we ask about the ticks. */
+  waitUntil: string;
+  byId: string | null;
+  byName: string | null;
+  answer: 'TWO_TICKS' | 'ONE_TICK' | null;
+  arrivedAt: string | null;
+  /** With its arrival the number receives again: a test before had failed. */
+  isAgain: boolean;
+  /** Notices about it that this person closed. */
+  hidden: TestNotice[];
+}
+
+/** The same, for one chat. */
+export interface ChatGap extends Pick<NumberGap, 'id' | 'from' | 'to' | 'result'> {
+  checkedAt: string | null;
+  checkedByName: string | null;
 }
 
 /**
@@ -204,6 +301,12 @@ export interface Conversation {
   canReply: boolean;
   /** When that ends, unless the customer writes again. */
   canReplyUntil?: string | null;
+  /**
+   * Why `canReply` is false. TOO_LATE: more than 24 hours since they last wrote. NOT_YET: they have not
+   * written since the number was connected. NOT_SINCE: not since it was connected again.
+   * REFUSED: WhatsApp refused a reply although they wrote in time.
+   */
+  replyBlock?: 'TOO_LATE' | 'NOT_YET' | 'NOT_SINCE' | 'REFUSED' | null;
   labels: Label[];
   /** Search only: the newest message text that matched. */
   matchedText?: string;
