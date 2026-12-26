@@ -30,6 +30,9 @@ const STATE: Record<MessageStatus, string> = {
   FAILED: 'Not sent',
 };
 
+/** From the phone or a device linked to it: we know the number, not the person. */
+const SENT_ELSEWHERE = 'Sent in WhatsApp';
+
 interface Props {
   item: Extract<TimelineItem, { kind: 'message' }>;
   viewerId: string | undefined;
@@ -53,6 +56,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const time = (
     <span className="bubble-time bubble-soft">
+      {message.editedAt && 'Edited '}
       {clockTime(message.createdAt)}
       {sent && <Ticks status={message.status} />}
     </span>
@@ -66,7 +70,7 @@ export const MessageBubble = memo(function MessageBubble({
   return (
     <>
       {sent && first && message.sentByUserId !== viewerId && (
-        <div className="author">{message.senderName ?? 'Sent in WhatsApp'}</div>
+        <div className="author">{message.senderName ?? SENT_ELSEWHERE}</div>
       )}
       <div
         className={rise ? 'bubble rise' : 'bubble'}
@@ -75,7 +79,7 @@ export const MessageBubble = memo(function MessageBubble({
         data-last={flag(last)}
         data-picture={flag(picture)}
       >
-        <span className="sr-only">{sent ? `${message.senderName ?? 'You'}: ` : 'Customer: '}</span>
+        <span className="sr-only">{sent ? `${message.senderName ?? (message.outgoing ? 'You' : SENT_ELSEWHERE)}: ` : 'Customer: '}</span>
         {isMedia(message) && <MessageMedia message={message} getNewUrl={getNewMediaUrl} />}
         {picture ? (
           <div className="caption">

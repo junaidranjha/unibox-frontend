@@ -3,10 +3,11 @@ import type { Contact, Conversation, WhatsAppNumber } from '@/types/api';
 import { formatPhone } from './utils';
 
 export function contactName(contact: Contact): string {
-  return contact.name ?? contact.profileName ?? formatPhone(contact.waId);
+  return contact.name ?? contact.phoneBookName ?? contact.profileName ?? formatPhone(contact.waId);
 }
 
-export const isUnnamed = (contact: Contact): boolean => !contact.name && !contact.profileName;
+export const isUnnamed = (contact: Contact): boolean =>
+  !contact.name && !contact.phoneBookName && !contact.profileName;
 
 export const firstName = (name: string): string =>
   name.startsWith('+') ? name : (name.split(/\s+/)[0] ?? name);

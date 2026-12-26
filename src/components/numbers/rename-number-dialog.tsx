@@ -9,10 +9,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
+import { useNumberName } from '@/lib/hooks/use-inbox-data';
 import type { WhatsAppNumber } from '@/types/api';
 
 export function RenameNumberDialog({ number, onClose }: { number: WhatsAppNumber; onClose: () => void }): JSX.Element {
   const qc = useQueryClient();
+  const title = useNumberName(number);
   const [name, setName] = useState(number.displayName);
   const save = useMutation({
     mutationFn: () => numbersApi.update(number.id, { displayName: name.trim() }),
@@ -26,7 +28,7 @@ export function RenameNumberDialog({ number, onClose }: { number: WhatsAppNumber
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Rename {number.displayName}</DialogTitle>
+          <DialogTitle>Rename {title}</DialogTitle>
           <DialogDescription>Only your team sees this name. Customers do not.</DialogDescription>
         </DialogHeader>
         <form

@@ -9,7 +9,8 @@ import { dropConversation, refetchLists } from '@/lib/api/conversations';
 import { conversationsApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { contactName, firstName } from '@/lib/format';
-import { useNumber } from '@/lib/hooks/use-inbox-data';
+import { useNumbers } from '@/lib/hooks/use-inbox-data';
+import { numberName } from '@/lib/number-name';
 import { useInboxStore, type HandOver } from '@/lib/stores/inbox.store';
 
 const close = (): void => useInboxStore.setState({ handOver: null });
@@ -40,7 +41,8 @@ function Confirm({ conversation, to }: HandOver): JSX.Element {
   const qc = useQueryClient();
   const { id, contact } = conversation;
   const name = contactName(contact);
-  const number = useNumber(conversation.whatsappNumberId);
+  const numbers = useNumbers().data;
+  const number = numbers?.find((n) => n.id === conversation.whatsappNumberId);
   const unsent = [
     useInboxStore((s) => !!s.drafts[id]?.trim()) && 'message',
     useInboxStore((s) => !!s.noteDrafts[id]?.trim()) && 'team note',
@@ -78,7 +80,7 @@ function Confirm({ conversation, to }: HandOver): JSX.Element {
 
   const description = to
     ? 'The chat leaves your list, and you cannot take it back yourself.'
-    : `You see ${number?.displayName ?? 'this number'} only because of chats given to you. If you release this one, you cannot take it back yourself.`;
+    : `You see ${number ? numberName(number, numbers) : 'this number'} only because of chats given to you. If you release this one, you cannot take it back yourself.`;
   const advice =
     to && unsent.length === 0
       ? ` If ${firstName(to.name)} needs to know something, add a team note first.`

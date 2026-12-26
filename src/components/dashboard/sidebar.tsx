@@ -7,7 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { IconButton } from '@/components/ui/icon-button';
-import { colorOf, LogoMark, SimMark } from '@/components/ui/number-mark';
+import { colorOf, LogoMark, NumberName, SimMark } from '@/components/ui/number-mark';
 import { PersonAvatar } from '@/components/ui/person-avatar';
 import { authApi } from '@/lib/api/endpoints';
 import { tokenStore } from '@/lib/api/tokens';
@@ -151,9 +151,7 @@ function NumberRow({ number }: { number: WhatsAppNumber }): JSX.Element {
     >
       <SimMark detailed />
       <span className="min-w-0 flex-1 leading-[1.3]">
-        <span className="cut" title={number.displayName}>
-          {number.displayName}
-        </span>
+        <NumberName number={number} phoneShown={working ? 'always' : undefined} />
         {working ? (
           <small className="cut soft digits text-[11px]">{formatPhone(number.displayPhone)}</small>
         ) : (

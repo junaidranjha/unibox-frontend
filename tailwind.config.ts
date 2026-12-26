@@ -1,5 +1,6 @@
 import type { Config } from 'tailwindcss';
 import animate from 'tailwindcss-animate';
+import plugin from 'tailwindcss/plugin';
 
 const config: Config = {
   darkMode: 'class',
@@ -45,6 +46,10 @@ const config: Config = {
       },
     },
   },
-  plugins: [animate],
+  plugins: [
+    animate,
+    // The same as in styles/app.css: fingers need more room than a mouse.
+    plugin(({ addVariant }) => addVariant('touch', ['@media (max-width: 760px)', '@media (pointer: coarse)'])),
+  ],
 };
 export default config;

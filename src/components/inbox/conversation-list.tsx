@@ -7,11 +7,13 @@ import { useEffect, useRef, useState } from 'react';
 import { SidebarToggle } from '@/components/dashboard/sidebar-toggle';
 import { Skeleton } from '@/components/ui/skeleton';
 import { loadedConversations } from '@/lib/api/conversations';
+import { NumberName } from '@/components/ui/number-mark';
 import { conversationsApi } from '@/lib/api/endpoints';
 import { loadProblem } from '@/lib/api/errors';
 import { plural } from '@/lib/format';
 import { useCounts, useNumbers } from '@/lib/hooks/use-inbox-data';
 import { useNow } from '@/lib/hooks/use-now';
+import { numberName } from '@/lib/number-name';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import type { Conversation, ConversationScope } from '@/types/api';
@@ -176,13 +178,14 @@ export function ConversationList(): JSX.Element {
     setMenu({ id, x: e.clientX || row.left + 40, y: e.clientY || row.top + 40 });
   }
 
+  const numberTitle = number && numberName(number, numbers.data);
   const narrowed = !!number || scope !== 'all';
   const noNumbers = numbers.data?.length === 0;
   const [nothing, hint] = q
     ? narrowed
       ? [
           'No chats found here',
-          `Searched only ${[number?.displayName, scope !== 'all' && `“${SCOPES.find((s) => s.scope === scope)!.label}”`]
+          `Searched only ${[numberTitle, scope !== 'all' && `“${SCOPES.find((s) => s.scope === scope)!.label}”`]
             .filter(Boolean)
             .join(', ')}.`,
         ]
@@ -192,7 +195,7 @@ export function ConversationList(): JSX.Element {
         ? ['No numbers yet', 'Connect a WhatsApp number and its chats appear here.']
         : ['No numbers yet', 'Ask an admin to give you a number. Its chats then appear here.']
     : number && scope === 'all'
-      ? ['No chats yet', `New messages to ${number.displayName} appear here.`]
+      ? ['No chats yet', `New messages to ${numberTitle} appear here.`]
       : NOTHING[scope];
 
   return (
@@ -200,9 +203,7 @@ export function ConversationList(): JSX.Element {
       <div className="toolbar">
         <SidebarToggle />
         <h1 className="min-w-0 flex-1 pl-1 text-[15px] font-bold leading-tight">
-          <span className="cut" title={number?.displayName}>
-            {number?.displayName ?? 'All chats'}
-          </span>
+          {number ? <NumberName number={number} /> : <span className="cut">All chats</span>}
           <small className="soft digits block text-[11px] font-normal">
             {news.length > 0 ? news.join(', ') : total === undefined ? '\u00a0' : plural(total, 'chat')}
           </small>
@@ -210,7 +211,7 @@ export function ConversationList(): JSX.Element {
         {number && (
           <button
             type="button"
-            className="h-7 rounded-full px-2.5 text-xs font-medium text-primary hover:bg-[var(--fill)]"
+            className="h-7 touch:h-10 rounded-full px-2.5 text-xs font-medium text-primary hover:bg-[var(--fill)]"
             onClick={() => setNumberFilter(null)}
           >
             Show all
@@ -239,7 +240,7 @@ export function ConversationList(): JSX.Element {
           {search ? (
             <button
               type="button"
-              className="-mr-1.5 grid h-6 w-6 place-items-center rounded-full hover:text-[var(--ink)]"
+              className="-mr-1.5 grid h-6 w-6 touch:-mr-2.5 touch:h-10 touch:w-10 place-items-center rounded-full hover:text-[var(--ink)]"
               aria-label="Clear search"
               onClick={() => {
                 setSearch('');
@@ -259,7 +260,7 @@ export function ConversationList(): JSX.Element {
             <button
               key={s.scope}
               type="button"
-              className="!px-1"
+              className="!px-1 touch:!px-0.5"
               aria-pressed={scope === s.scope}
               onClick={() => setScope(s.scope)}
             >

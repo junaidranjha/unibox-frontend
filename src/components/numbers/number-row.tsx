@@ -14,13 +14,17 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { IconButton } from '@/components/ui/icon-button';
-import { SimMark } from '@/components/ui/number-mark';
+import { NumberName, SimMark } from '@/components/ui/number-mark';
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { membersApi, numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { plural } from '@/lib/format';
+import { useNumberName } from '@/lib/hooks/use-inbox-data';
+import { useNow } from '@/lib/hooks/use-now';
+import { importLine, whyUnlinked } from '@/lib/phone-app';
 import { cn, formatPhone } from '@/lib/utils';
 import { NUMBER_COLORS, type NumberColor, type WhatsAppNumber } from '@/types/api';
+import { ProgressBar } from './connect-phone-app-dialog';
 
 const KIND = { META: 'Meta', THREESIXTYDIALOG: '360dialog', UNOFFICIAL: 'QR code' } as const;
 const COLOR_NAMES: Record<NumberColor, string> = {
@@ -34,20 +38,29 @@ const COLOR_NAMES: Record<NumberColor, string> = {
   SLATE: 'Slate',
 };
 
-export type NumberDialog = 'reconnect' | 'rename' | 'people' | 'turn-off' | 'remove';
+export type NumberDialog = 'reconnect' | 'rename' | 'people' | 'import' | 'disconnect' | 'turn-off' | 'remove';
 
 export function NumberRow({
   number: n,
   canManage,
+  canLinkPhone,
   onOpen,
 }: {
   number: WhatsAppNumber;
   canManage: boolean;
+  /** Numbers next to the WhatsApp Business app can be connected right now. */
+  canLinkPhone: boolean;
   onOpen: (dialog: NumberDialog) => void;
 }): JSX.Element {
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
   const linked = n.provider === 'UNOFFICIAL';
+  const { phoneApp } = n;
+  const canReconnect = canManage && (linked || (phoneApp && canLinkPhone)) && n.isActive && !n.isConnected;
+  const next = canReconnect ? 'Press Reconnect to try again.' : canManage ? undefined : 'Ask an admin to reconnect it.';
+  const name = useNumberName(n);
+  const now = useNow();
+  const copying = phoneApp && n.isConnected ? importLine(phoneApp, now) : null;
   // Owners and admins can always use it, so only agents are counted.
   const members = useQuery({ queryKey: ['members'], queryFn: membersApi.list, enabled: canManage });
   const agents = members.data?.filter((m) => m.role === 'AGENT' && n.assignedUserIds.includes(m.userId)).length;
@@ -78,7 +91,10 @@ export function NumberRow({
       {canManage ? (
         <Popover open={asking} onOpenChange={setAsking}>
           <PopoverTrigger asChild>
-            <IconButton label={`Colour of ${n.displayName}: ${COLOR_NAMES[n.color]}`} className="!text-[var(--n)]">
+            <IconButton
+              label={`Colour of ${name}: ${COLOR_NAMES[n.color]}`}
+              className="touch-target max-sm:-mt-1 max-sm:self-start !text-[var(--n)]"
+            >
               {mark}
             </IconButton>
           </PopoverTrigger>
@@ -101,35 +117,56 @@ export function NumberRow({
           </PopoverContent>
         </Popover>
       ) : (
-        <span className="flex w-7 justify-center text-[var(--n)]">{mark}</span>
+        <span className="flex w-7 justify-center text-[var(--n)] max-sm:self-start">{mark}</span>
       )}
 
       <div className="min-w-0 flex-1">
-        <div className="cut text-sm font-semibold" title={n.displayName}>
-          {n.displayName}
+        <div className="text-sm font-semibold">
+          <NumberName number={n} phoneShown="always" />
         </div>
         <NumberState number={n} className="my-0.5 flex sm:hidden" />
         <div className="soft flex flex-wrap gap-x-2 text-xs">
           <span className="digits whitespace-nowrap">{formatPhone(n.displayPhone)}</span>
-          <span>{KIND[n.provider]}</span>
+          <span>{phoneApp ? 'Also on the phone' : KIND[n.provider]}</span>
           {canManage && (
             <span>
               {agents === undefined ? '' : agents === 0 ? 'Owners and admins only' : plural(agents, 'agent')}
             </span>
           )}
         </div>
+        {phoneApp && n.isActive && !n.isConnected && (
+          <p className="mt-0.5 text-pretty text-xs">{whyUnlinked(phoneApp, next)}</p>
+        )}
+        {copying && (
+          <div className="mt-1 text-xs">
+            <p className={cn('digits text-pretty', copying.problem && 'font-medium text-[var(--bad)]')}>
+              {copying.text}
+            </p>
+            {phoneApp?.historyState === 'RUNNING' && <ProgressBar value={phoneApp.progress} />}
+            {canManage && !copying.busy && copying.hint && (
+              <Button variant="outline" className="mt-2" onClick={() => onOpen('import')}>
+                See what to do
+              </Button>
+            )}
+          </div>
+        )}
+        {canReconnect && (
+          <Button variant="outline" className="mt-2 sm:hidden" onClick={() => onOpen('reconnect')}>
+            Reconnect
+          </Button>
+        )}
       </div>
 
       <NumberState number={n} className="hidden sm:flex" />
-      {canManage && linked && n.isActive && !n.isConnected && (
-        <Button onClick={() => onOpen('reconnect')}>
-          Connect
+      {canReconnect && (
+        <Button variant="outline" className="hidden sm:inline-flex" onClick={() => onOpen('reconnect')}>
+          Reconnect
         </Button>
       )}
       {canManage && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <IconButton label={`More for ${n.displayName}`}>
+            <IconButton label={`More for ${name}`} className="touch-target max-sm:-mt-1 max-sm:self-start">
               <Ellipsis className="h-4 w-4" />
             </IconButton>
           </DropdownMenuTrigger>
@@ -138,6 +175,12 @@ export function NumberRow({
             <DropdownMenuItem onSelect={() => onOpen('rename')}>Rename…</DropdownMenuItem>
             {linked && n.isActive && n.isConnected && (
               <DropdownMenuItem onSelect={() => importChats.mutate()}>Add older chats</DropdownMenuItem>
+            )}
+            {phoneApp && (
+              <DropdownMenuItem onSelect={() => onOpen('import')}>Older chats and names…</DropdownMenuItem>
+            )}
+            {phoneApp && n.isConnected && (
+              <DropdownMenuItem onSelect={() => onOpen('disconnect')}>Disconnect…</DropdownMenuItem>
             )}
             <DropdownMenuItem
               onSelect={() => (n.isActive ? onOpen('turn-off') : update.mutate({ isActive: true }))}

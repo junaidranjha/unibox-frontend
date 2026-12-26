@@ -73,7 +73,7 @@ function Picker({ conversation }: { conversation: Conversation }): JSX.Element {
             aria-label="Name or email"
             placeholder="Name or email"
             autoComplete="off"
-            className="h-9 w-full rounded-lg bg-[var(--fill)] px-3 text-sm max-[760px]:h-10 max-[760px]:text-base"
+            className="h-9 w-full rounded-lg bg-[var(--fill)] px-3 text-sm touch:h-10 touch:text-base"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);

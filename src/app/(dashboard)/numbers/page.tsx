@@ -10,6 +10,8 @@ import { isManager } from '@/components/inbox/conversation-menu';
 import { AddNumberDialog } from '@/components/numbers/add-number-dialog';
 import { AssignUsersDialog } from '@/components/numbers/assign-users-dialog';
 import { Connect360DialogButton } from '@/components/numbers/connect-360dialog-button';
+import { ConnectNumberDialog, phoneAppOn, type NumberWay } from '@/components/numbers/connect-number-dialog';
+import { ConnectPhoneAppDialog, ImportDetailsDialog } from '@/components/numbers/connect-phone-app-dialog';
 import { ConnectUnofficialDialog } from '@/components/numbers/connect-unofficial-dialog';
 import { EmbeddedSignupButton } from '@/components/numbers/embedded-signup-button';
 import { NumberRow, type NumberDialog } from '@/components/numbers/number-row';
@@ -20,12 +22,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { configApi, numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, loadProblem } from '@/lib/api/errors';
+import { APP_NAME } from '@/lib/brand';
 import { useNumbers } from '@/lib/hooks/use-inbox-data';
+import { numberName } from '@/lib/number-name';
 import { useAuthStore } from '@/lib/stores/auth.store';
 
 export default function NumbersPage(): JSX.Element {
   const canManage = isManager(useAuthStore((s) => s.user));
-  const [adding, setAdding] = useState<'qr' | 'manual' | null>(null);
+  const [adding, setAdding] = useState<'choose' | NumberWay | null>(null);
   const [dialog, setDialog] = useState<{ kind: NumberDialog; id: string } | null>(null);
   const close = (): void => setDialog(null);
 
@@ -37,6 +41,13 @@ export default function NumbersPage(): JSX.Element {
       close();
     },
     onError: (err) => toast.error(apiErrorMessage(err, 'It was not turned off. Try again.')),
+  });
+
+  const disconnect = useMutation({
+    mutationFn: numbersApi.disconnect,
+    onSuccess: close,
+    onError: (err) => toast.error(apiErrorMessage(err, 'It may still be connected. Try again.')),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] }),
   });
 
   const numbers = useNumbers();
@@ -58,7 +69,12 @@ export default function NumbersPage(): JSX.Element {
               : 'These are the numbers you can reply from.'
           }
           action={
-            canManage && (
+            canManage &&
+            (phoneAppOn(config) ? (
+              <Button onClick={() => setAdding('choose')}>
+                <Plus className="h-4 w-4" /> Connect a number
+              </Button>
+            ) : (
               <div className="flex flex-wrap gap-2">
                 {metaOn && (
                   <EmbeddedSignupButton
@@ -79,7 +95,7 @@ export default function NumbersPage(): JSX.Element {
                   <Plus className="h-4 w-4" /> Add with Meta details
                 </Button>
               </div>
-            )
+            ))
           }
         >
           {numbers.isPending &&
@@ -101,6 +117,7 @@ export default function NumbersPage(): JSX.Element {
               key={n.id}
               number={n}
               canManage={canManage}
+              canLinkPhone={phoneAppOn(config)}
               onOpen={(kind) => setDialog({ kind, id: n.id })}
             />
           ))}
@@ -116,14 +133,35 @@ export default function NumbersPage(): JSX.Element {
 
       <AddNumberDialog open={adding === 'manual'} onOpenChange={(o) => !o && setAdding(null)} />
       <ConnectUnofficialDialog open={adding === 'qr'} onOpenChange={(o) => !o && setAdding(null)} />
-      {chosen && dialog?.kind === 'reconnect' && (
-        <ConnectUnofficialDialog open number={chosen} onOpenChange={close} />
+      {adding === 'choose' && config && (
+        <ConnectNumberDialog config={config} onChoose={setAdding} onClose={() => setAdding(null)} />
+      )}
+      {adding === 'phone-app' && <ConnectPhoneAppDialog onClose={() => setAdding(null)} />}
+      {chosen &&
+        dialog?.kind === 'reconnect' &&
+        (chosen.phoneApp ? (
+          <ConnectPhoneAppDialog number={chosen} onClose={close} />
+        ) : (
+          <ConnectUnofficialDialog open number={chosen} onOpenChange={close} />
+        ))}
+      {chosen?.phoneApp && dialog?.kind === 'import' && (
+        <ImportDetailsDialog number={chosen} phoneApp={chosen.phoneApp} onClose={close} />
+      )}
+      {chosen && dialog?.kind === 'disconnect' && (
+        <ConfirmDialog
+          title={`Disconnect ${numberName(chosen, numbers.data)}?`}
+          description={`Its chats stay here, but new messages stop arriving and nobody can send from it. WhatsApp Business on the phone keeps working. To also remove ${APP_NAME} on the phone, open WhatsApp Business, then Settings, Account, Business Platform.`}
+          action="Disconnect"
+          pending={disconnect.isPending}
+          onConfirm={() => disconnect.mutate(chosen.id)}
+          onClose={close}
+        />
       )}
       {chosen && dialog?.kind === 'rename' && <RenameNumberDialog number={chosen} onClose={close} />}
       {chosen && dialog?.kind === 'people' && <AssignUsersDialog open number={chosen} onOpenChange={close} />}
       {chosen && dialog?.kind === 'turn-off' && (
         <ConfirmDialog
-          title={`Turn off ${chosen.displayName}?`}
+          title={`Turn off ${numberName(chosen, numbers.data)}?`}
           description="Nobody can send from it until you turn it on again. New messages from customers still arrive."
           action="Turn off"
           pending={turnOff.isPending}

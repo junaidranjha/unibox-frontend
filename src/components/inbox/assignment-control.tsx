@@ -42,7 +42,7 @@ export function AssignmentControl({ conversation }: { conversation: Conversation
       <DropdownMenuTrigger asChild>
         <button type="button" className="pill" aria-label={holder ? `Assigned to ${holder}` : 'Assign this chat'}>
           {holder ? <Users /> : <UserPlus />}
-          <span className="cut phone-hidden max-w-[130px]">{holder ?? 'Assign'}</span>
+          <span className="holder cut phone-hidden">{holder ?? 'Assign'}</span>
           <ChevronDown className="phone-hidden" />
         </button>
       </DropdownMenuTrigger>

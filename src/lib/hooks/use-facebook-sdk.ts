@@ -2,40 +2,49 @@
 
 import { useEffect, useState } from 'react';
 
-/**
- * Loads Meta's Facebook JS SDK on demand. Resolves to `true` once FB is on
- * window and initialized. Only call this inside a component that will mount
- * when Embedded Signup is actually offered — the SDK is ~70KB.
- */
-export function useFacebookSdk(appId: string | null, apiVersion = 'v26.0'): boolean {
-  const [ready, setReady] = useState(false);
+export type SdkState = 'loading' | 'ready' | 'failed';
 
-  useEffect(() => {
-    if (!appId || typeof window === 'undefined') return;
-    if (window.FB) {
-      setReady(true);
-      return;
-    }
+let loading: Promise<void> | null = null;
 
+/** One script for the whole page, however many buttons ask for it. */
+function loadSdk(appId: string, version: string): Promise<void> {
+  loading ??= new Promise<void>((resolve, reject) => {
     window.fbAsyncInit = () => {
-      window.FB?.init({
-        appId,
-        cookie: true,
-        xfbml: false,
-        version: apiVersion,
-      });
-      setReady(true);
+      window.FB?.init({ appId, cookie: true, xfbml: false, version });
+      resolve();
     };
-
     const script = document.createElement('script');
     script.src = 'https://connect.facebook.net/en_US/sdk.js';
     script.async = true;
-    script.defer = true;
     script.crossOrigin = 'anonymous';
+    script.onerror = () => {
+      script.remove();
+      loading = null; // the next try starts over
+      reject(new Error('blocked or offline'));
+    };
     document.body.appendChild(script);
-  }, [appId, apiVersion]);
+  });
+  return loading;
+}
 
-  return ready;
+/**
+ * Loads Meta's Facebook JS SDK on demand. Only call this in a component that is shown when signing up
+ * with Meta is actually offered: the SDK is about 70 KB, and tells Meta who visits.
+ */
+export function useFacebookSdk(appId: string, version: string): SdkState {
+  const [state, setState] = useState<SdkState>('loading');
+  useEffect(() => {
+    if (!appId) return;
+    let gone = false;
+    const set = (next: SdkState) => (): void => {
+      if (!gone) setState(next);
+    };
+    loadSdk(appId, version).then(set('ready'), set('failed'));
+    return () => {
+      gone = true;
+    };
+  }, [appId, version]);
+  return state;
 }
 
 declare global {

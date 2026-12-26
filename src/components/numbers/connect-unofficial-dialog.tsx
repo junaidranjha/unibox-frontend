@@ -20,6 +20,9 @@ import { Field } from '@/components/ui/field';
 import { numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { phoneWithCountry, required } from '@/lib/forms';
+import { useNumberName, useNumbers } from '@/lib/hooks/use-inbox-data';
+import { numberName } from '@/lib/number-name';
+import { phoneWith } from '@/lib/phone-app';
 import { formatPhone } from '@/lib/utils';
 import type { WhatsAppNumber } from '@/types/api';
 
@@ -39,6 +42,7 @@ interface Props {
 /** Link a phone by scanning a code in WhatsApp > Linked devices. */
 export function ConnectUnofficialDialog({ open, onOpenChange, number }: Props): JSX.Element {
   const [added, setAdded] = useState<WhatsAppNumber | null>(null);
+  const numbers = useNumbers().data;
   const linking = number ?? added;
 
   const close = (): void => {
@@ -50,10 +54,10 @@ export function ConnectUnofficialDialog({ open, onOpenChange, number }: Props): 
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{number ? `Connect ${number.displayName}` : 'Connect with a QR code'}</DialogTitle>
+          <DialogTitle>{number ? `Connect ${numberName(number, numbers)}` : 'Connect with a QR code'}</DialogTitle>
           <DialogDescription>
             {number
-              ? `Use the phone with ${formatPhone(number.displayPhone)}. All its chats stay here.`
+              ? `Use the phone ${phoneWith(number) ?? 'that uses this number'}. All its chats stay here.`
               : 'Works with WhatsApp and WhatsApp Business on your phone.'}
           </DialogDescription>
         </DialogHeader>
@@ -152,15 +156,16 @@ function LinkPhone({
     refetchInterval: (query) => (query.state.data?.connected ? false : 2500),
   });
 
+  const name = useNumberName(number);
   const connected = polling && !!status?.connected;
   const finish = useRef(onClose);
   finish.current = onClose;
   useEffect(() => {
     if (!connected) return;
-    toast.success(`${number.displayName} is connected`);
+    toast.success(`${name} is connected`);
     void qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
     finish.current();
-  }, [connected, number.displayName, qc]);
+  }, [connected, name, qc]);
 
   const pairing = useMutation({
     mutationFn: () => numbersApi.requestPairingCode(number.id, number.displayPhone.replace(/\D/g, '')),

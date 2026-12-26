@@ -25,7 +25,7 @@ export const phoneWithCountry = z
  * and phones type a curly apostrophe.
  */
 export const isSameName = (typed: string, name: string): boolean => plain(typed) === plain(name);
-const plain = (v: string): string =>
+export const plain = (v: string): string =>
   v.normalize().trim().replace(/\s+/g, ' ').replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 
 /** The email of the person signing in, so the next page need not ask again. Not kept or put in a link. */

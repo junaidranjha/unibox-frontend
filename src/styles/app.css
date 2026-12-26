@@ -155,11 +155,21 @@ button.menu-item:is(:hover, :focus-visible) { background: var(--brand); color: v
   position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0;
 }
 .chat-toolbar {
-  position: absolute; inset: 0 0 auto; z-index: 3; background: var(--bar); box-shadow: 0 1px var(--line);
+  container-type: inline-size; position: absolute; inset: 0 0 auto; z-index: 3; background: var(--bar); box-shadow: 0 1px var(--line);
   -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
 }
 .also-on { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; margin-left: 8px; }
 .also-on::after { content: ''; position: absolute; inset: -6px 0 -5px -4px; }
+.also-on > .soft { flex: none; }
+.chat-toolbar .holder { max-width: 130px; }
+/* A narrow bar gives its room to the other number's name: the customer's phone is in the details. */
+@media (min-width: 761px) {
+  @container (max-width: 560px) {
+    .chat-toolbar .digits:has(+ .also-on) { display: none; }
+    .chat-toolbar .digits + .also-on { margin-left: 0; }
+    .chat-toolbar .holder { max-width: 76px; }
+  }
+}
 .also-on:hover .number-tag { text-decoration: underline; text-underline-offset: 2px; }
 
 .drop-zone {
@@ -234,15 +244,19 @@ button.menu-item:is(:hover, :focus-visible) { background: var(--brand); color: v
 
 /* ---------- reply box ---------- */
 .composer, .notice { flex: none; width: calc(100% - 28px); max-width: 888px; margin: 4px auto 14px; }
-.composer { position: relative; border-radius: 17px; background: var(--field); box-shadow: var(--shadow-lift); }
+.composer { container-type: inline-size; position: relative; border-radius: 17px; background: var(--field); box-shadow: var(--shadow-lift); }
 .composer:focus-within { box-shadow: 0 0 0 1.5px var(--n), 0 1px 2px rgb(0 0 0 / 0.08); }
 .composer-left { align-self: center; padding: 0 4px; font-size: 11px; color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .composer-left[data-over] { color: var(--bad); font-weight: 600; }
 .composer-from {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 33px; padding: 9px 8px 0 14px; font-size: 12px;
+  display: flex; align-items: center; gap: 6px; min-height: 33px; padding: 9px 8px 0 14px; font-size: 12px;
 }
+.composer[data-note] .composer-from { flex-wrap: wrap; }
+.composer-lead { flex: none; white-space: nowrap; }
+/* Which number it is matters more than the words before it. */
+@container (max-width: 560px) { .composer-lead { display: none; } }
 .composer-from > .number-tag {
-  height: 24px; max-width: 60%; padding: 0 9px 0 7px; border-radius: 7px; background: var(--n-tint); font-size: 13px; font-weight: 600;
+  height: 24px; padding: 0 9px 0 7px; border-radius: 7px; background: var(--n-tint); font-size: 13px; font-weight: 600;
 }
 .composer-from .segments { margin-left: auto; }
 .composer-write { display: flex; align-items: flex-end; gap: 2px; padding: 5px 8px 8px; }
@@ -274,8 +288,10 @@ button.menu-item:is(:hover, :focus-visible) { background: var(--brand); color: v
 .mention-list { position: absolute; left: 14px; bottom: calc(100% + 6px); max-height: 210px; overflow-y: auto; }
 
 .notice { display: flex; align-items: center; gap: 11px; padding: 11px 14px; border-radius: 14px; background: var(--fill); }
-.notice[data-bad] { margin-bottom: 10px; background: var(--bad-fill); }
-.notice > svg { width: 19px; height: 19px; flex: none; color: var(--bad); }
+.notice:is([data-bad], [data-above]) { margin-bottom: 10px; }
+.notice[data-bad] { background: var(--bad-fill); }
+.notice > svg { width: 19px; height: 19px; flex: none; color: var(--soft); }
+.notice[data-bad] > svg { color: var(--bad); }
 .notice > :is(p, span) { flex: 1; min-width: 0; }
 .notice b { display: block; font-weight: 600; }
 
@@ -327,16 +343,29 @@ button.group + button.group { margin-top: 6px; }
   .phone-only { display: grid; }
   .phone-hidden { display: none; }
   .bubble { max-width: 84%; }
+  .chat-row { padding-block: 11px; }
+  .chat-toolbar { padding: 0 8px; }
+  .chat-toolbar .pill { justify-content: center; width: 40px; padding: 0; }
+  .chat-toolbar .pill svg { width: 17px; height: 17px; }
+}
+
+/* Fingers need more room than a mouse. Tailwind's `touch:` means the same (tailwind.config.ts). */
+@media (max-width: 760px), (pointer: coarse) {
   .icon-button, .send { width: 40px; height: 40px; border-radius: 20px; }
   .alert-dot { top: 7px; right: 8px; }
   .pill, .search { height: 40px; border-radius: 20px; }
   .sidebar-row, .menu-item { min-height: 44px; }
-  .segments button { height: 34px; }
-  .chat-row { padding-block: 11px; }
-  .search input, .composer textarea { font-size: 16px; }
+  .segments button { min-width: 40px; height: 40px; }
+  .search input, .composer textarea { font-size: 16px; } /* smaller makes iPhones zoom in */
   .composer textarea { min-height: 40px; padding-block: 10px; }
-  .chat-toolbar { padding: 0 8px; }
-  .chat-toolbar .pill { justify-content: center; width: 40px; padding: 0; }
-  .chat-toolbar .pill svg { width: 17px; height: 17px; }
-  .label-chip button { width: 32px; height: 32px; }
+  .also-on::after { inset: -16px 0 -8px -4px; }
+  .label-chip { min-height: 40px; padding-left: 12px; border-radius: 10px; }
+  .label-chip button { width: 40px; height: 40px; }
+  .failure button { min-height: 40px; margin: -11px 0; }
+  .voice button { width: 40px; height: 40px; }
+  .voice input { height: 40px; }
+  a.attachment { min-height: 40px; }
+  [data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-button] { height: 40px; border-radius: 20px; }
+  .touch-target { min-width: 44px; min-height: 44px; border-radius: 22px; }
+  .notice .pill { height: 44px; padding: 0 16px; border-radius: 22px; }
 }

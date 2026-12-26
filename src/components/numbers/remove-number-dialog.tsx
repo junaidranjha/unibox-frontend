@@ -18,9 +18,11 @@ import { refetchLatest } from '@/lib/api/cache';
 import { numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { isSameName } from '@/lib/forms';
+import { useNumberName, useNumbers } from '@/lib/hooks/use-inbox-data';
 import { useSubmitOnce } from '@/lib/hooks/use-submit-once';
+import { nameToType } from '@/lib/number-name';
 import { useInboxStore } from '@/lib/stores/inbox.store';
-import { numberLabel } from '@/lib/utils';
+import { formatPhone } from '@/lib/utils';
 import type { Conversation, WhatsAppNumber } from '@/types/api';
 
 interface Props {
@@ -31,7 +33,8 @@ interface Props {
 export function RemoveNumberDialog({ number, onClose }: Props): JSX.Element {
   const qc = useQueryClient();
   const [typed, setTyped] = useState('');
-  const phrase = number.displayName.trim() || number.displayPhone;
+  const name = useNumberName(number);
+  const phrase = nameToType(number, useNumbers().data);
   const confirmed = isSameName(typed, phrase);
 
   const remove = useMutation({
@@ -56,10 +59,17 @@ export function RemoveNumberDialog({ number, onClose }: Props): JSX.Element {
     <Dialog open onOpenChange={(o) => !o && !remove.isPending && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Delete {number.displayName}?</DialogTitle>
+          <DialogTitle>Delete {name}?</DialogTitle>
           <DialogDescription>
-            This permanently deletes {numberLabel(number)} with every chat, message and file on it, for
-            your whole team. Customers who only wrote to this number are deleted too. It cannot be
+            This permanently deletes {name}
+            {number.displayPhone && (
+              <>
+                {' '}
+                <span className="digits whitespace-nowrap">({formatPhone(number.displayPhone)})</span>
+              </>
+            )}{' '}
+            with every chat, message and file on
+            it, for your whole team. Customers who only wrote to this number are deleted too. It cannot be
             undone.
           </DialogDescription>
         </DialogHeader>

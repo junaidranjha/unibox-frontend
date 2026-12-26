@@ -1,7 +1,7 @@
 'use client';
 
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUp, FileText, Lock, Plus, TriangleAlert, X } from 'lucide-react';
+import { ArrowUp, FileText, Lock, Plus, Smartphone, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { IconButton } from '@/components/ui/icon-button';
@@ -11,10 +11,12 @@ import { conversationsApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, apiErrorStatus } from '@/lib/api/errors';
 import { contactName, fileSize } from '@/lib/format';
 import { useConversationActions } from '@/lib/hooks/use-conversation-actions';
-import { canSend } from '@/lib/hooks/use-inbox-data';
+import { canSend, useNumberName, useNumbers } from '@/lib/hooks/use-inbox-data';
 import { useObjectUrl } from '@/lib/hooks/use-object-url';
 import { signalTyping } from '@/lib/hooks/use-socket';
+import { numberName, numberTail } from '@/lib/number-name';
 import { sendMessage } from '@/lib/outbox';
+import { ANSWER_ON_PHONE, phoneWith } from '@/lib/phone-app';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { ACCEPTED_FILES, attachFile } from '@/lib/upload';
@@ -95,9 +97,11 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
   const text = note ? noteDraft : draft;
   const setText = note ? setNoteDraft : setDraft;
 
-  const working = canSend(number);
+  const connected = canSend(number);
+  const working = connected && conversation.canReply;
   const name = contactName(contact);
-  const label = note ? 'Add note' : `Send from ${number?.displayName ?? 'your number'}`;
+  const numbers = useNumbers().data;
+  const label = note ? 'Add note' : `Send from ${number ? numberName(number, numbers) : 'your number'}`;
 
   const mentionable = queryOptions({
     queryKey: ['mentionable', conversationId],
@@ -144,6 +148,15 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
       toast.error(`No answer from ${APP_NAME}. Check that the note is not in the chat before adding it again.`);
     },
   });
+
+  // The server decides who can be answered, so ask it again when the time is over.
+  const { canReplyUntil } = conversation;
+  useEffect(() => {
+    if (!canReplyUntil) return;
+    const wait = Math.max(0, new Date(canReplyUntil).getTime() - Date.now()) + 1000;
+    const timer = setTimeout(() => refetchLatest(qc, ['conversation', conversationId]), wait);
+    return () => clearTimeout(timer);
+  }, [qc, conversationId, canReplyUntil]);
 
   const left = (note ? MAX_NOTE : MAX_TEXT) - text.trim().length;
   const ready =
@@ -243,7 +256,17 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
 
   return (
     <>
-      {!working && !note && number && <NotConnected number={number} onReconnect={onReconnect} />}
+      {!connected && !note && number && <NotConnected number={number} onReconnect={onReconnect} />}
+      {connected && !conversation.canReply && !note && (
+        <div className="notice" data-above role="status">
+          <Smartphone aria-hidden="true" />
+          <p>
+            <b>You can’t answer this customer from here yet</b>
+            {number && phoneWith(number) ? `Answer on the phone ${phoneWith(number)}.` : ANSWER_ON_PHONE} When they
+            write again, you can reply here.
+          </p>
+        </div>
+      )}
       <form
         className="composer"
         data-note={note ? '' : undefined}
@@ -262,11 +285,11 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
             </>
           ) : (
             <>
-              <span className="soft phone-hidden">Replying from</span>
-              <span className="soft phone-only">From</span>
-              <NumberTag number={number} />
-              {number && (
-                <span className="soft digits phone-hidden">{formatPhone(number.displayPhone)}</span>
+              <span className="soft phone-hidden composer-lead">Replying from</span>
+              {!(number && numberTail(number, numbers)) && <span className="soft phone-only">From</span>}
+              <NumberTag number={number} phoneShown="wide" />
+              {number?.displayPhone && (
+                <span className="soft digits phone-hidden flex-none whitespace-nowrap">{formatPhone(number.displayPhone)}</span>
               )}
             </>
           )}
@@ -395,15 +418,20 @@ function NotConnected({
   onReconnect: () => void;
 }): JSX.Element {
   const manager = isManager(useAuthStore((s) => s.user));
-  const canReconnect = manager && number.isActive && number.provider === 'UNOFFICIAL';
+  const name = useNumberName(number);
+  const canReconnect = manager && number.isActive && (number.provider === 'UNOFFICIAL' || !!number.phoneApp);
+  // Its phone goes on without us, so the team must know that this list is no longer complete.
+  const onPhoneOnly = number.isActive && !!number.phoneApp;
   return (
     <div className="notice" data-bad role="alert">
       <TriangleAlert aria-hidden="true" />
       <p>
         <b>
-          {number.displayName} is {number.isActive ? 'not connected' : 'turned off'}
+          {name} is {number.isActive ? 'not connected' : 'turned off'}
         </b>
-        You can’t send from it right now. What you write stays in the box.
+        {onPhoneOnly
+          ? 'New messages are only on the phone, and you can’t send from here. What you write stays in the box.'
+          : 'You can’t send from it right now. What you write stays in the box.'}
         {!manager && ` Ask an admin to ${number.isActive ? 'reconnect it' : 'turn it on'}.`}
       </p>
       {canReconnect && (

@@ -14,11 +14,6 @@ export function initials(name: string): string {
     .join('');
 }
 
-/** How one of the user's own numbers is named wherever a chat or filter refers to it. */
-export function numberLabel(n: { displayName: string; displayPhone: string }): string {
-  return `${n.displayName} · ${formatPhone(n.displayPhone)}`;
-}
-
 /** Country codes of one or two digits. All others have three. */
 const SHORT_CODES =
   /^(?:[17]|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58])/;

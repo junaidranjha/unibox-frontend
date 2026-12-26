@@ -92,7 +92,7 @@ export function LabelPicker({ conversation }: { conversation: Conversation }): J
               maxLength={MAX_NAME}
               placeholder="Find or create a label"
               aria-label="Find or create a label"
-              className="mb-1 h-8 w-full rounded-lg bg-[var(--fill)] px-2.5"
+              className="mb-1 h-8 touch:h-10 touch:text-base w-full rounded-lg bg-[var(--fill)] px-2.5"
               onChange={(e) => setName(e.target.value)}
             />
             <div className="thin-scroll max-h-[220px] overflow-y-auto">

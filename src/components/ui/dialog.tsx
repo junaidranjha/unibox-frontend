@@ -25,6 +25,9 @@ export const DialogOverlay = forwardRef<
 ));
 DialogOverlay.displayName = 'DialogOverlay';
 
+/** Of the dialog that is open. A dialog that replaces it, such as the next step, returns there too. */
+let currentOpener: HTMLElement | null = null;
+
 /** What to return to. A menu closes as its dialog opens, so then it is the button of that menu. */
 function openerOf(focused: Element | null): HTMLElement | null {
   if (focused === document.body) return null; // what had the keyboard is already gone
@@ -47,11 +50,14 @@ export const DialogContent = forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         onOpenAutoFocus={(e) => {
-          opener.current = openerOf(document.activeElement);
+          const isReplacing = currentOpener && document.activeElement === document.body;
+          opener.current = isReplacing ? currentOpener : openerOf(document.activeElement);
+          currentOpener = opener.current;
           onOpenAutoFocus?.(e);
         }}
         // Radix only returns to a DialogTrigger, and ours are opened from state.
         onCloseAutoFocus={(e) => {
+          if (currentOpener === opener.current) currentOpener = null;
           onCloseAutoFocus?.(e);
           if (e.defaultPrevented) return;
           e.preventDefault();
@@ -72,7 +78,7 @@ export const DialogContent = forwardRef<
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="icon-button absolute right-3 top-3">
+        <DialogPrimitive.Close className="icon-button touch-target absolute right-3 top-3 max-[760px]:right-1.5 max-[760px]:top-1.5">
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>

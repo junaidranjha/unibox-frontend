@@ -1,4 +1,6 @@
 import type { NumberColor, WhatsAppNumber } from '@/types/api';
+import { useNumbers } from '@/lib/hooks/use-inbox-data';
+import { isPhoneTail, numberName, numberTail } from '@/lib/number-name';
 import { cn } from '@/lib/utils';
 
 /** The SIM card shape marks one of your numbers, everywhere and nowhere else. */
@@ -18,12 +20,38 @@ export function SimMark({ detailed, className }: { detailed?: boolean; className
 /** Until the numbers have loaded, chats use a neutral colour. */
 export const colorOf = (number: WhatsAppNumber | undefined): NumberColor => number?.color ?? 'SLATE';
 
+interface NameProps {
+  number: WhatsAppNumber;
+  /** Its phone number is written next to the name: always, or from 761 px. */
+  phoneShown?: 'always' | 'wide';
+}
+
+/** A number's name, with what tells it apart from another of the same name. Only the name is cut. */
+export function NumberName({ number, phoneShown }: NameProps): JSX.Element {
+  const all = useNumbers().data;
+  const tail = numberTail(number, all);
+  const repeated = !!tail && isPhoneTail(tail);
+  return (
+    <span className="flex min-w-0 gap-1" title={numberName(number, all)}>
+      <span className="cut">{number.displayName}</span>
+      {tail && !(repeated && phoneShown === 'always') && (
+        <span className={cn('digits flex-none whitespace-nowrap', repeated && phoneShown === 'wide' && 'min-[761px]:hidden')}>
+          {tail}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** A number's mark and name, always together: colour alone never says which number it is. */
-export function NumberTag({ number }: { number: WhatsAppNumber | undefined }): JSX.Element {
+export function NumberTag({
+  number,
+  phoneShown,
+}: Omit<NameProps, 'number'> & { number: WhatsAppNumber | undefined }): JSX.Element {
   return (
     <span className="number-tag" data-color={colorOf(number)}>
       <SimMark />
-      <span className="cut">{number?.displayName ?? 'Your number'}</span>
+      {number ? <NumberName number={number} phoneShown={phoneShown} /> : <span className="cut">Your number</span>}
     </span>
   );
 }

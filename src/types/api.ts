@@ -71,6 +71,35 @@ export const NUMBER_COLORS = [
 ] as const;
 export type NumberColor = (typeof NUMBER_COLORS)[number];
 
+/** Why a number used next to the WhatsApp Business app is no longer linked. */
+export type UnlinkReason =
+  | 'HERE'
+  | 'PHONE_APP'
+  | 'PHONE_UNUSED'
+  | 'LINK_UNUSED'
+  | 'NUMBER_CHANGED'
+  | 'PERSONAL_APP'
+  | 'REREGISTERED'
+  | 'META';
+export type ImportState = 'WAITING' | 'REQUESTED' | 'RUNNING' | 'DONE' | 'DECLINED' | 'STALLED' | 'FAILED';
+
+/** For a number that people also use in the WhatsApp Business app on a phone. */
+export interface PhoneApp {
+  /** Null while connected, and when connecting did not finish. */
+  unlinkReason: UnlinkReason | null;
+  /** Copying the older chats from the phone. */
+  historyState: ImportState;
+  /** 0 to 100, as Meta reports it. */
+  progress: number;
+  messages: number;
+  /** Left out, mostly because Meta hides the customer's phone number. */
+  skippedMessages: number;
+  finishedAt: string | null;
+  namesState: ImportState;
+  /** Chats whose customer has a name in the phone's contact list. Others are not kept. */
+  names: number;
+}
+
 export interface WhatsAppNumber {
   id: string;
   provider: WhatsAppProvider;
@@ -83,13 +112,14 @@ export interface WhatsAppNumber {
   isActive: boolean;
   /** Whether WhatsApp is linked right now. Sending needs both. */
   isConnected: boolean;
+  phoneApp: PhoneApp | null;
   createdAt: string;
   assignedUserIds: string[];
 }
 
-/** Link state of an UNOFFICIAL (gateway) number, polled during QR onboarding. */
+/** Link state of an UNOFFICIAL (gateway) number, polled during QR onboarding. Also the answer to a reconnect. */
 export interface ConnectionStatus {
-  status: string; // gateway session status: qr_ready | authenticating | ready | ...
+  status: string; // qr_ready | authenticating | ready | ..., or signup_required for a number on the phone app
   connected: boolean;
   /** WRONG_PHONE: another phone than this number was linked, so it was not accepted. */
   problem?: 'WRONG_PHONE';
@@ -99,7 +129,11 @@ export interface ConnectionStatus {
 export interface Contact {
   id: string;
   waId: string;
+  /** Set by the team. */
   name?: string | null;
+  /** Saved in the contact list of the phone behind this number. */
+  phoneBookName?: string | null;
+  /** Chosen by the customer. */
   profileName?: string | null;
 }
 
@@ -150,6 +184,13 @@ export interface Conversation {
   unreadCount: number;
   /** Since when the customer has been waiting for a reply. */
   waitingSince?: string | null;
+  /**
+   * False when WhatsApp would refuse a reply from here: the customer has not written to this connected
+   * number in the last 24 hours. Only for numbers that are also on a phone. Team notes always work.
+   */
+  canReply: boolean;
+  /** When that ends, unless the customer writes again. */
+  canReplyUntil?: string | null;
   labels: Label[];
   /** Search only: the newest message text that matched. */
   matchedText?: string;
@@ -222,6 +263,8 @@ export interface Message {
   sentByUserId?: string | null;
   /** Null when it was sent outside ingeniousTrio, for example from the phone. */
   senderName?: string | null;
+  /** When its writer last changed the text in WhatsApp. */
+  editedAt?: string | null;
   createdAt: string;
 }
 

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, ChevronLeft, PanelRight, RotateCcw, UserCheck } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { ConnectPhoneAppDialog } from '@/components/numbers/connect-phone-app-dialog';
 import { ConnectUnofficialDialog } from '@/components/numbers/connect-unofficial-dialog';
 import { IconButton } from '@/components/ui/icon-button';
 import { colorOf, NumberTag } from '@/components/ui/number-mark';
@@ -22,6 +23,8 @@ import { useNow } from '@/lib/hooks/use-now';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { useUiStore } from '@/lib/stores/ui.store';
+import { numberName } from '@/lib/number-name';
+import { ANSWER_ON_PHONE } from '@/lib/phone-app';
 import { buildTimeline } from '@/lib/timeline';
 import { attachFile } from '@/lib/upload';
 import { formatPhone } from '@/lib/utils';
@@ -90,9 +93,13 @@ export function MessageThread({ conversationId }: { conversationId: string }): J
         {drop.dropping && <div className="drop-zone">Drop a file to add it to your reply</div>}
       </section>
       {detailsOpen && <DetailsPanel conversation={conv.data} related={related.data ?? []} />}
-      {reconnecting && number && (
-        <ConnectUnofficialDialog open number={number} onOpenChange={setReconnecting} />
-      )}
+      {reconnecting &&
+        number &&
+        (number.phoneApp ? (
+          <ConnectPhoneAppDialog number={number} onClose={() => setReconnecting(false)} />
+        ) : (
+          <ConnectUnofficialDialog open number={number} onOpenChange={setReconnecting} />
+        ))}
     </>
   );
 }
@@ -173,7 +180,7 @@ function Toolbar({
             <button
               type="button"
               className="also-on phone-hidden"
-              title={`Open ${firstName(name)}’s chat on ${otherNumber.displayName}`}
+              title={`Open ${firstName(name)}’s chat on ${numberName(otherNumber, numbers.data)}`}
               onClick={() => setSelected(other.id)}
             >
               <span className="soft">Also on</span>
@@ -215,7 +222,8 @@ function Messages({
   const qc = useQueryClient();
   const now = useNow();
   const viewer = useAuthStore((s) => s.user);
-  const number = useNumbers().data?.find((n) => n.id === conversation.whatsappNumberId);
+  const numbers = useNumbers().data;
+  const number = numbers?.find((n) => n.id === conversation.whatsappNumberId);
   const allOutgoing = useInboxStore((s) => s.outbox);
   const typing = useInboxStore((s) => s.typing[conversationId]);
 
@@ -339,10 +347,14 @@ function Messages({
   );
 
   const blocked = canSend(number)
-    ? null
-    : number?.isActive
-      ? `Reconnect ${number.displayName} first.`
-      : `${number?.displayName} is turned off.`;
+    ? conversation.canReply
+      ? null
+      : ANSWER_ON_PHONE
+    : number
+      ? number.isActive
+        ? `Reconnect ${numberName(number, numbers)} first.`
+        : `${numberName(number, numbers)} is turned off.`
+      : null;
 
   return (
     <>

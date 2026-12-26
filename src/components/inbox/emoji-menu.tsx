@@ -26,7 +26,7 @@ export function EmojiMenu({ onPick }: { onPick: (emoji: string) => void }): JSX.
       <PopoverContent
         align="end"
         aria-label="Emoji"
-        className="thin-scroll max-h-[300px] w-[292px] overflow-y-auto"
+        className="thin-scroll max-h-[300px] w-[292px] touch:w-[340px] overflow-y-auto"
         onCloseAutoFocus={(e) => {
           if (picked.current) e.preventDefault();
           picked.current = false;
@@ -40,7 +40,7 @@ export function EmojiMenu({ onPick }: { onPick: (emoji: string) => void }): JSX.
                 <button
                   key={e}
                   type="button"
-                  className="grid h-[34px] place-items-center rounded-lg text-xl leading-none hover:bg-[var(--fill-strong)]"
+                  className="grid h-[34px] touch:h-10 place-items-center rounded-lg text-xl leading-none hover:bg-[var(--fill-strong)]"
                   onClick={() => {
                     setOpen(false);
                     picked.current = true;

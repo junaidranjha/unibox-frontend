@@ -28,6 +28,10 @@ export interface PublicConfig {
     metaAppId: string;
     graphApiVersion: string;
   };
+  /** Numbers that stay in the WhatsApp Business app on the phone. */
+  coexistence: {
+    enabled: boolean;
+  };
   threeSixtyDialog: {
     enabled: boolean;
   };
@@ -113,6 +117,9 @@ export const numbersApi = {
     api.put<WhatsAppNumber>(`/whatsapp-numbers/${id}/assignments`, { userIds }).then((r) => r.data),
   embeddedSignup: (body: { code: string; wabaId: string; phoneNumberId: string }) =>
     api.post<WhatsAppNumber>('/whatsapp-numbers/embedded-signup', body, SLOW).then((r) => r.data),
+  /** A number that stays in the WhatsApp Business app. Also connects such a number again. */
+  connectPhoneApp: (body: { code: string; wabaId: string; phoneNumberId?: string }) =>
+    api.post<WhatsAppNumber>('/whatsapp-numbers/phone-app/connect', body, SLOW).then((r) => r.data),
   threeSixtyOnboardingUrl: (redirectUrl: string) =>
     api
       .get<{ url: string }>('/whatsapp-numbers/360dialog/onboarding-url', { params: { redirectUrl } })
@@ -134,8 +141,8 @@ export const numbersApi = {
     api
       .post<{ pairingCode: string; status: string }>(`/whatsapp-numbers/${id}/pairing-code`, { phoneNumber })
       .then((r) => r.data),
-  disconnectUnofficial: (id: string) =>
-    api.post<WhatsAppNumber>(`/whatsapp-numbers/${id}/disconnect`).then((r) => r.data),
+  disconnect: (id: string) =>
+    api.post<WhatsAppNumber>(`/whatsapp-numbers/${id}/disconnect`, undefined, SLOW).then((r) => r.data),
   syncHistory: (id: string) =>
     api.post<{ started: true }>(`/whatsapp-numbers/${id}/sync-history`).then((r) => r.data),
 };

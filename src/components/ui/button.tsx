@@ -5,9 +5,9 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { forwardRef } from 'react';
 import { cn } from '@/lib/utils';
 
-// The same shape and size as .pill in the inbox, and 40px high on a phone.
+// The same shape and size as .pill in the inbox, and 44px high for fingers.
 const buttonVariants = cva(
-  'inline-flex flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium max-[760px]:h-10 disabled:pointer-events-none disabled:opacity-50 [&_svg]:h-3.5 [&_svg]:w-3.5',
+  'inline-flex flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium touch:h-11 disabled:pointer-events-none disabled:opacity-50 [&_svg]:h-3.5 [&_svg]:w-3.5',
   {
     variants: {
       variant: {

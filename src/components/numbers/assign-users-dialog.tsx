@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { membersApi, numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, loadProblem } from '@/lib/api/errors';
+import { useNumberName } from '@/lib/hooks/use-inbox-data';
 import type { WhatsAppNumber } from '@/types/api';
 
 interface Props {
@@ -24,6 +25,7 @@ interface Props {
 
 export function AssignUsersDialog({ number, open, onOpenChange }: Props): JSX.Element {
   const qc = useQueryClient();
+  const name = useNumberName(number);
   const members = useQuery({ queryKey: ['members'], queryFn: membersApi.list });
   // What was ticked when this opened. A live update must not undo choices that are not saved yet.
   const [selected, setSelected] = useState(() => new Set(number.assignedUserIds));
@@ -54,7 +56,7 @@ export function AssignUsersDialog({ number, open, onOpenChange }: Props): JSX.El
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Which agents can use {number.displayName}?</DialogTitle>
+          <DialogTitle>Which agents can use {name}?</DialogTitle>
           <DialogDescription>They can read and answer its chats. Owners and admins always can.</DialogDescription>
         </DialogHeader>
         <div className="max-h-72 space-y-1 overflow-y-auto">

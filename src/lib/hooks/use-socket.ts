@@ -247,8 +247,9 @@ export function useSocket(): void {
     });
 
     socket.on('number.updated', () => {
-      // It may have been added, removed, or given to or taken from this person, with its chats.
-      for (const key of ['whatsapp-numbers', 'conversation', 'mentionable']) refetchLatest(qc, [key]);
+      // It may have been added, removed, or given to or taken from this person, with its chats. Or
+      // older messages were copied from its phone, also into the open chat.
+      for (const key of ['whatsapp-numbers', 'conversation', 'messages', 'mentionable']) refetchLatest(qc, [key]);
       refetchLists(qc);
     });
 
