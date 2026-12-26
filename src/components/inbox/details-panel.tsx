@@ -5,6 +5,7 @@ import { PersonAvatar } from '@/components/ui/person-avatar';
 import { contactName, isUnnamed, previewLine, waitTime } from '@/lib/format';
 import { useNumbers } from '@/lib/hooks/use-inbox-data';
 import { useNow } from '@/lib/hooks/use-now';
+import { replyUntil } from '@/lib/reply-time';
 import { useDismiss } from '@/lib/hooks/use-dismiss';
 import { useUiStore } from '@/lib/stores/ui.store';
 import { useAuthStore } from '@/lib/stores/auth.store';
@@ -27,6 +28,7 @@ export function DetailsPanel({
   const closeOverlay = useUiStore((s) => s.closeOverlay);
   useDismiss('details', true, () => closeOverlay('details'));
   const numberOf = (chat: Conversation) => numbers.data?.find((n) => n.id === chat.whatsappNumberId);
+  const until = replyUntil(c, now);
   const rows: [string, React.ReactNode][] = [
     ['Number', <NumberTag key="number" number={numberOf(c)} />],
     ['Assigned to', c.assignment ? (c.assignment.userId === viewerId ? 'You' : c.assignment.userName) : 'No one'],
@@ -34,6 +36,7 @@ export function DetailsPanel({
     ...(c.waitingSince && c.status !== 'RESOLVED'
       ? [['Waiting for a reply', waitTime(c.waitingSince, now)] as [string, string]]
       : []),
+    ...(until ? [until] : []),
   ];
 
   return (

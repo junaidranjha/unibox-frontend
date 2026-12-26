@@ -1,7 +1,7 @@
 'use client';
 
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUp, ChevronUp, FileText, Lock, Plus, TriangleAlert, X } from 'lucide-react';
+import { ArrowUp, ChevronUp, Clock, FileText, Lock, Plus, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { IconButton } from '@/components/ui/icon-button';
@@ -26,11 +26,12 @@ import {
   lostShort,
   lostTitle,
   outageOf,
-  replyClosed,
   testComesFirst,
   testLabel,
+  type ShortText,
   whoActs,
 } from '@/lib/number-problems';
+import { heldWords, laterWords, leftTime, replyClosed, timeLeft } from '@/lib/reply-time';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { LITTLE_ROOM, useUiStore } from '@/lib/stores/ui.store';
 import { ACCEPTED_FILES, attachFile } from '@/lib/upload';
@@ -50,6 +51,9 @@ import { SavedRepliesMenu } from './saved-replies';
 import { APP_NAME } from '@/lib/brand';
 
 const MAX_TEXT = 4096;
+const CLOSED_ID = 'reply-closed';
+/** Pressing something else takes the cursor away for a moment. */
+const LEAVING_MS = 160;
 const MAX_CAPTION = 1024;
 const MAX_NOTE = 4000;
 /** The space left is shown when it gets this small. */
@@ -120,15 +124,18 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
   const connected = canSend(number);
   const working = connected && conversation.canReply;
   const closed = !note && connected && !conversation.canReply && !!number;
-  const isWriting = useInboxStore((s) => s.isWriting);
-  // It can close while somebody writes. The text stays to finish and copy, for the phone it is sent from.
-  // Only here: just after opening a chat, isWriting can still be about the one before.
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (note) wasOpen.current = false;
-    else if (working) wasOpen.current = true;
-  }, [note, working]);
-  const keepsText = closed && (!!draft.trim() || (isWriting && wasOpen.current));
+  // It can close while somebody writes. Then the box stays until they leave it, and only sending stops. Its
+  // menus belong to it, and so does another window: people look things up while they write.
+  const [isInside, setInside] = useState(false);
+  const [mayFinish, setMayFinish] = useState(false);
+  const isOpen = !note && working;
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    setMayFinish(closed && isInside && (!!draft.trim() || !!file));
+  }
+  const isHeld = closed && mayFinish;
+  const over = closed && !isHeld;
   const name = contactName(contact);
   const numbers = useNumbers().data;
   const label = note ? 'Add note' : `Send from ${number ? numberName(number, numbers) : 'your number'}`;
@@ -183,8 +190,16 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
   const { canReplyUntil } = conversation;
   useEffect(() => {
     if (!canReplyUntil) return;
-    const wait = Math.max(0, new Date(canReplyUntil).getTime() - Date.now()) + 1000;
-    const timer = setTimeout(() => refetchLatest(qc, ['conversation', conversationId]), wait);
+    const end = new Date(canReplyUntil).getTime() + 1000;
+    let timer: ReturnType<typeof setTimeout>;
+    // In short steps, because a long timer stands still while the computer sleeps. It goes on after the end,
+    // because the clock of this computer can be ahead.
+    const look = (): void => {
+      const left = end - Date.now();
+      if (left <= 0) refetchLatest(qc, ['conversation', conversationId]);
+      timer = setTimeout(look, left > 0 ? Math.min(left, 30_000) : 30_000);
+    };
+    look();
     return () => clearTimeout(timer);
   }, [qc, conversationId, canReplyUntil]);
 
@@ -199,9 +214,11 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
   }, []);
 
   const stopped = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const gone = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(
     () => () => {
       clearTimeout(stopped.current);
+      clearTimeout(gone.current);
       useInboxStore.setState({ isWriting: false });
     },
     [],
@@ -229,6 +246,16 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
     }
   }, [text, mode]);
 
+  // The box is back while the keyboard was on what stood in its place.
+  const form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    if (over || !isInside || form.current?.contains(document.activeElement)) return;
+    if (document.activeElement === document.body && matchMedia('(min-width: 761px)').matches) {
+      input.current?.focus({ preventScroll: true });
+    } else setInside(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the box comes back
+  }, [over]);
+
   function moveCursor(to: number): void {
     setCursor(to);
     nextCursor.current = to;
@@ -251,6 +278,12 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
 
   function submit(): void {
     const written = text.trim();
+    if (isHeld) {
+      setMayFinish(false); // shows why, instead of the box
+      useInboxStore.setState({ isWriting: false });
+      requestAnimationFrame(() => document.getElementById(CLOSED_ID)?.focus());
+      return;
+    }
     if (!ready) return;
     if (note) {
       addNote.mutate({ text: written });
@@ -295,12 +328,27 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
 
   return (
     <>
-      {!note && number && (!connected || outageOf(number)) && (
+      {note || !number ? null : !connected || outageOf(number) ? (
         <NotConnected number={number} isClosed={closed} onReconnect={onReconnect} />
+      ) : (
+        !over && <ReplyTime conversation={conversation} number={number} isHeld={isHeld} />
       )}
       <form
+        ref={form}
         className="composer"
         data-note={note ? '' : undefined}
+        onFocus={() => {
+          clearTimeout(gone.current);
+          setInside(true);
+        }}
+        onBlur={(e) => {
+          if (e.target === document.activeElement) return; // only the window lost it
+          // A moment later, so that nothing moves away from under a finger that presses something.
+          gone.current = setTimeout(() => {
+            setInside(false);
+            setMayFinish(false);
+          }, LEAVING_MS);
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -341,27 +389,26 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
           </div>
         </div>
 
-        {closed && <ReplyClosed conversation={conversation} number={number} hasUnsent={!!draft.trim() || !!file} />}
+        {/* Outside the box, which can go while people still choose a file. */}
+        <input
+          ref={picker}
+          type="file"
+          hidden
+          accept={ACCEPTED_FILES}
+          onChange={(e) => {
+            attachFile(conversationId, e.target.files);
+            e.target.value = ''; // so the same file can be chosen again
+          }}
+        />
+        {over && <ReplyClosed conversation={conversation} number={number} draft={draft.trim()} />}
         {file && !note && <ChosenFile file={file} onRemove={() => setFile(conversationId, undefined)} />}
 
-        {(!closed || keepsText) && (
+        {!over && (
           <div className="composer-write">
-            {!note && !closed && (
-              <>
-                <IconButton label="Attach a file" onClick={() => picker.current?.click()}>
-                  <Plus className="h-4 w-4" />
-                </IconButton>
-                <input
-                  ref={picker}
-                  type="file"
-                  hidden
-                  accept={ACCEPTED_FILES}
-                  onChange={(e) => {
-                    attachFile(conversationId, e.target.files);
-                    e.target.value = ''; // so the same file can be chosen again
-                  }}
-                />
-              </>
+            {!note && (
+              <IconButton label="Attach a file" onClick={() => picker.current?.click()}>
+                <Plus className="h-4 w-4" />
+              </IconButton>
             )}
             <textarea
               id="message-text"
@@ -369,10 +416,8 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
               rows={1}
               dir="auto"
               value={text}
-              aria-label={note ? 'Team note' : closed ? 'What you had not sent' : `Message to ${name}`}
-              placeholder={
-                note ? 'Write a note, use @ to mention a teammate' : closed ? 'What you had not sent' : `Message ${name}`
-              }
+              aria-label={note ? 'Team note' : `Message to ${name}`}
+              placeholder={note ? 'Write a note, use @ to mention a teammate' : `Message ${name}`}
               {...(note
                 ? {
                     role: 'combobox',
@@ -395,8 +440,7 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
                 useInboxStore.setState({ isWriting: true });
               }}
               onBlur={() => {
-                // A moment later, so that nothing moves away from under a finger that presses something.
-                stopped.current = setTimeout(() => useInboxStore.setState({ isWriting: false }), 160);
+                stopped.current = setTimeout(() => useInboxStore.setState({ isWriting: false }), LEAVING_MS);
               }}
               onKeyDown={onKeyDown}
               onPaste={(e) => {
@@ -412,26 +456,18 @@ function WriteBox({ conversation, number, onSent, onReconnect }: Props): JSX.Ele
                 {left < 0 ? `${-left} too many` : `${left} left`}
               </span>
             )}
-            {closed ? (
-              <button type="button" className="pill mb-0.5" disabled={!text.trim()} onClick={() => void copy(text.trim())}>
-                Copy
-              </button>
-            ) : (
-              <>
-                {!note && <SavedRepliesMenu onPick={insert} />}
-                <EmojiMenu onPick={insert} />
-                <button
-                  type="submit"
-                  className="send"
-                  data-off={working || note ? undefined : ''}
-                  disabled={!ready}
-                  aria-label={label}
-                  title={label}
-                >
-                  <ArrowUp className="h-4 w-4" strokeWidth={2.6} />
-                </button>
-              </>
-            )}
+            {!note && <SavedRepliesMenu onPick={insert} />}
+            <EmojiMenu onPick={insert} />
+            <button
+              type="submit"
+              className="send"
+              data-off={working || note ? undefined : ''}
+              disabled={!ready}
+              aria-label={label}
+              title={label}
+            >
+              <ArrowUp className="h-4 w-4" strokeWidth={2.6} />
+            </button>
           </div>
         )}
       </form>
@@ -462,6 +498,64 @@ function ChosenFile({ file, onRemove }: { file: File; onRemove: () => void }): J
   );
 }
 
+/** On a phone a notice above the reply box is one line while somebody writes, and opens when pressed. */
+function useFolded(): { isFolded: boolean; unfold: () => void } {
+  const hasLittleRoom = useMedia(LITTLE_ROOM);
+  const isWriting = useInboxStore((s) => s.isWriting);
+  const [isOpen, setOpen] = useState(false);
+  useEffect(() => {
+    if (!isWriting) setOpen(false);
+  }, [isWriting]);
+  return { isFolded: hasLittleRoom && isWriting && !isOpen, unfold: () => setOpen(true) };
+}
+
+function NoticeLine({ isBad = false, text, onOpen }: { isBad?: boolean; text: ShortText; onOpen: () => void }): JSX.Element {
+  const Icon = isBad ? TriangleAlert : Clock;
+  return (
+    <button
+      type="button"
+      className="notice-line"
+      data-bad={isBad ? '' : undefined}
+      aria-expanded={false}
+      onMouseDown={(e) => e.preventDefault()} // the cursor stays in the reply box
+      onClick={onOpen}
+    >
+      <Icon aria-hidden="true" />
+      <ShortLine text={text} />
+      <ChevronUp aria-hidden="true" />
+    </button>
+  );
+}
+
+/** How long people can still answer, once that is little, or that it ended while this person was writing. */
+function ReplyTime({ conversation, number, isHeld }: { conversation: Conversation; number: WhatsAppNumber; isHeld: boolean }): JSX.Element | null {
+  const reader = useReader()(number);
+  const { isFolded, unfold } = useFolded();
+  const customer = firstName(contactName(conversation.contact));
+  if (isHeld) {
+    const { title, text } = heldWords(conversation.replyBlock, customer, number, reader);
+    if (isFolded) return <NoticeLine text={['', title]} onOpen={unfold} />;
+    return (
+      <div className="notice" data-above role="status">
+        <Clock aria-hidden="true" />
+        <p>
+          <b>{title}</b>
+          {text}
+        </p>
+      </div>
+    );
+  }
+  const left = timeLeft(conversation, reader.now);
+  if (!left) return null;
+  if (isFolded) return <NoticeLine text={['', `${leftTime(left)} left to answer`]} onOpen={unfold} />;
+  return (
+    <p className="time-left">
+      <Clock aria-hidden="true" />
+      <b>{leftTime(left)}</b> left to write in your own words. {laterWords(customer, number, reader)}
+    </p>
+  );
+}
+
 /** Why nobody can send, or why an answer may not arrive, above the reply box. On a phone it is one line while somebody writes, which opens. */
 function NotConnected({
   number,
@@ -476,13 +570,8 @@ function NotConnected({
   const reader = useReader()(number);
   const canFix = useCanFix()(number);
   const { ask, isAsking } = useNumberProblem();
-  const hasLittleRoom = useMedia(LITTLE_ROOM);
-  const isWriting = useInboxStore((s) => s.isWriting);
+  const { isFolded, unfold } = useFolded();
   const setTesting = useUiStore((s) => s.setTesting);
-  const [isOpen, setOpen] = useState(false);
-  useEffect(() => {
-    if (!isWriting) setOpen(false);
-  }, [isWriting]);
 
   const outage = outageOf(number);
   const testFirst = testComesFirst(number, reader);
@@ -514,21 +603,8 @@ function NotConnected({
     focusChat(); // the button goes
   }
 
-  if (hasLittleRoom && isWriting && !isOpen) {
-    return (
-      <button
-        type="button"
-        className="notice-line"
-        data-bad=""
-        aria-expanded={false}
-        onMouseDown={(e) => e.preventDefault()} // the cursor stays in the reply box
-        onClick={() => setOpen(true)}
-      >
-        <TriangleAlert aria-hidden="true" />
-        <ShortLine text={number.isActive ? lostShort(number, reader) : [reader.name, ' is turned off']} />
-        <ChevronUp aria-hidden="true" />
-      </button>
-    );
+  if (isFolded) {
+    return <NoticeLine isBad text={number.isActive ? lostShort(number, reader) : [reader.name, ' is turned off']} onOpen={unfold} />;
   }
   return (
     <div className="notice" data-bad data-wraps role="alert">
@@ -554,22 +630,29 @@ function NotConnected({
 }
 
 /** Instead of the reply box: WhatsApp would refuse a reply from here until the customer writes again. */
-function ReplyClosed({ conversation, number, hasUnsent }: { conversation: Conversation; number: WhatsAppNumber; hasUnsent: boolean }): JSX.Element {
+function ReplyClosed({ conversation, number, draft }: { conversation: Conversation; number: WhatsAppNumber; draft: string }): JSX.Element {
   const reader = useReader()(number);
   const name = firstName(contactName(conversation.contact));
-  const { title, text } = replyClosed(conversation.replyBlock, name, number, reader);
-  const hasLittleRoom = useMedia(LITTLE_ROOM);
-  const isWriting = useInboxStore((s) => s.isWriting);
+  const { title, text } = replyClosed(conversation.replyBlock, name, formatPhone(conversation.contact.waId), number, reader);
   return (
-    <div className="reply-closed" role="status">
-      <b>{title}</b>
-      {!(hasLittleRoom && isWriting) && (
-        <p>
-          {text}
-          {hasUnsent && ' What you had not sent is kept.'}
-        </p>
+    <>
+      <div className="reply-closed" role="status">
+        <b id={CLOSED_ID} tabIndex={-1}>
+          {title}
+        </b>
+        <p>{text}</p>
+      </div>
+      {draft && (
+        <div className="kept">
+          <span dir="auto">
+            We keep what you wrote until {name} writes: “{draft}”
+          </span>
+          <button type="button" onClick={() => void copy(draft)}>
+            Copy
+          </button>
+        </div>
       )}
-    </div>
+    </>
   );
 }
 

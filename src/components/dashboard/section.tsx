@@ -9,12 +9,15 @@ export const PageBody = ({ children }: { children: React.ReactNode }): JSX.Eleme
 
 /** A heading with a bordered list below it. */
 export function Section({
+  id,
   title,
   description,
   action,
   footnote,
   children,
 }: {
+  /** For links to it. */
+  id?: string;
   title: string;
   description?: string;
   action?: React.ReactNode;
@@ -22,7 +25,7 @@ export function Section({
   children: React.ReactNode;
 }): JSX.Element {
   return (
-    <section>
+    <section id={id} className="scroll-mt-6">
       <div className="mb-2.5 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 flex-1 basis-72">
           <h2 className="text-[15px] font-bold">{title}</h2>
@@ -31,7 +34,7 @@ export function Section({
         {action}
       </div>
       <ul className="overflow-hidden rounded-xl border">{children}</ul>
-      {footnote && <p className="soft mt-2 text-pretty px-3.5 text-xs">{footnote}</p>}
+      {footnote && <div className="soft mt-2 text-pretty px-3.5 text-xs">{footnote}</div>}
     </section>
   );
 }

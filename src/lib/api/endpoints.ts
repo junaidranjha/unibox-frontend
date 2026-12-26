@@ -1,5 +1,8 @@
 import { api } from './client';
 import type {
+  Alerts,
+  ApprovedMessage,
+  ApprovedMessages,
   AuthResponse,
   ChatGap,
   ConnectionStatus,
@@ -11,10 +14,12 @@ import type {
   Invite,
   InvitePreview,
   Label,
+  Me,
   Member,
   Mentionable,
   Message,
   Note,
+  NumberAlert,
   NumberColor,
   OutageCause,
   OutageResult,
@@ -40,6 +45,10 @@ export interface PublicConfig {
   coexistence: {
     enabled: boolean;
   };
+  /** Missing from a backend from before they existed. */
+  approvedMessages?: {
+    enabled: boolean;
+  };
   threeSixtyDialog: {
     enabled: boolean;
   };
@@ -47,6 +56,10 @@ export interface PublicConfig {
     enabled: boolean;
   };
   passwordReset: {
+    enabled: boolean;
+  };
+  /** Emails about customers who wait and numbers that stopped working. Missing from a backend that has none. */
+  alertEmails?: {
     enabled: boolean;
   };
 }
@@ -74,6 +87,10 @@ export const authApi = {
     api.post<void>('/auth/forgot-password', { email }).then((r) => r.data),
   previewReset: (token: string) =>
     api.post<{ email: string }>('/auth/reset-preview', { token }).then((r) => r.data),
+  previewEmail: (token: string) =>
+    api.post<{ email: string; isConfirmed: boolean }>('/auth/confirm-email/preview', { token }).then((r) => r.data),
+  confirmEmail: (token: string) =>
+    api.post<{ email: string }>('/auth/confirm-email', { token }).then((r) => r.data),
   resetPassword: (body: { token: string; password: string }) =>
     api.post<void>('/auth/reset-password', body).then((r) => r.data),
   /** Takes the token because the local session is already cleared when this is sent. */
@@ -84,8 +101,19 @@ export const authApi = {
 };
 
 export const meApi = {
-  me: () => api.get<Member>('/me').then((r) => r.data),
+  me: () => api.get<Me>('/me').then((r) => r.data),
+  /** Somebody really clicked or typed. */
+  active: (timeZone: string) => api.post<void>('/me/activity', { timeZone }).then((r) => r.data),
+  /** Waits for the mail server. */
+  sendEmailLink: () => api.post<void>('/me/confirm-email', undefined, SLOW).then((r) => r.data),
   delete: (password: string) => api.post<void>('/me/delete', { password }, DELETE).then((r) => r.data),
+};
+
+/** Your own alerts. */
+export const alertsApi = {
+  get: () => api.get<Alerts>('/me/alerts').then((r) => r.data),
+  update: (body: { emailAfter: number }) => api.patch<void>('/me/alerts', body).then((r) => r.data),
+  saveNumbers: (numbers: NumberAlert[]) => api.put<void>('/me/alerts/numbers', { numbers }).then((r) => r.data),
 };
 
 export const workspaceApi = {
@@ -236,4 +264,26 @@ export const savedRepliesApi = {
   update: (id: string, body: { title: string; text: string }) =>
     api.put<SavedReply>(`/saved-replies/${id}`, body).then((r) => r.data),
   remove: (id: string) => api.delete<unknown>(`/saved-replies/${id}`).then(() => undefined),
+};
+
+export interface ApprovedText {
+  name: string;
+  text: string;
+  language: string;
+  examples: Record<string, string>;
+  /** The person was told that this one is sent as advertising. */
+  asAdvertising: boolean;
+}
+
+export const approvedApi = {
+  list: () => api.get<ApprovedMessages>('/approved-messages').then((r) => r.data),
+  create: (body: ApprovedText & { wabaId: string; purpose: ApprovedMessage['purpose'] }) =>
+    api.post<ApprovedMessage>('/approved-messages', body, SLOW).then((r) => r.data),
+  /** A new text for one that was not sent yet, was refused, or counts as advertising. */
+  resend: (id: string, body: ApprovedText) =>
+    api.put<ApprovedMessage>(`/approved-messages/${id}`, body, SLOW).then((r) => r.data),
+  allow: (id: string) => api.post<ApprovedMessage>(`/approved-messages/${id}/allow`).then((r) => r.data),
+  stop: (id: string) => api.post<ApprovedMessage>(`/approved-messages/${id}/stop`).then((r) => r.data),
+  opened: (id: string) => api.post<ApprovedMessage>(`/approved-messages/${id}/opened`).then((r) => r.data),
+  remove: (id: string) => api.delete<unknown>(`/approved-messages/${id}`, SLOW).then(() => undefined),
 };

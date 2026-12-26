@@ -3,6 +3,7 @@ import { Inter } from 'next/font/google';
 import { Providers } from './providers';
 import './globals.css';
 import '@/styles/app.css';
+import '@/styles/approved.css';
 import '@/styles/utilities.css';
 import { APP_NAME } from '@/lib/brand';
 

@@ -11,7 +11,7 @@ export function AuthGate({ children }: { children: React.ReactNode }): JSX.Eleme
   useEffect(() => {
     if (!hydrated || user) return;
     // Come back to this page after a session ran out, but not when leaving was the plan.
-    const here = window.location.pathname + window.location.search;
+    const here = window.location.pathname + window.location.search + window.location.hash;
     router.replace(ended && ended !== 'expired' ? '/login' : `/login?next=${encodeURIComponent(here)}`);
   }, [hydrated, user, ended, router]);
 

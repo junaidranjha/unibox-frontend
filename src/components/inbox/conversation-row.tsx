@@ -4,6 +4,7 @@ import { memo } from 'react';
 import { colorOf, NumberTag } from '@/components/ui/number-mark';
 import { PersonAvatar } from '@/components/ui/person-avatar';
 import { contactName, firstName, listTime, previewLine, waitTime } from '@/lib/format';
+import { laterHint, leftShort, timeLeft } from '@/lib/reply-time';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import type { Conversation, WhatsAppNumber } from '@/types/api';
 
@@ -33,6 +34,7 @@ export const ConversationRow = memo(function ConversationRow({
 }: Props): JSX.Element {
   const resolved = c.status === 'RESOLVED';
   const waiting = !resolved && c.waitingSince;
+  const left = waiting ? timeLeft(c, now) : null;
   // Like WhatsApp: a reply that was started but not sent shows in the list.
   const draft = useInboxStore((s) => (open ? undefined : s.drafts[c.id]));
   const noteDraft = useInboxStore((s) => (open ? undefined : s.noteDrafts[c.id]));
@@ -67,10 +69,11 @@ export const ConversationRow = memo(function ConversationRow({
           </span>
           {(waiting || c.lastMessageAt) && (
             <time
-              dateTime={waiting || c.lastMessageAt || undefined}
+              dateTime={(left && c.canReplyUntil) || waiting || c.lastMessageAt || undefined}
               data-waiting={waiting ? '' : undefined}
+              title={left ? laterHint(number) : undefined}
             >
-              {waiting ? `waiting ${waitTime(waiting, now)}` : listTime(c.lastMessageAt!, now)}
+              {left ? `${leftShort(left)} left` : waiting ? `waiting ${waitTime(waiting, now)}` : listTime(c.lastMessageAt!, now)}
             </time>
           )}
         </span>

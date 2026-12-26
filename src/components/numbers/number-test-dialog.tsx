@@ -22,7 +22,7 @@ import { useFocusWhenLost } from '@/lib/hooks/use-focus-when-lost';
 import { useNumbers } from '@/lib/hooks/use-inbox-data';
 import { useCanFix, useNumberProblem, useReader } from '@/lib/hooks/use-number-problems';
 import { useStepFocus } from '@/lib/hooks/use-step-focus';
-import { canSend, hasPhone, isDoubted, outageOf, testState, whoActs } from '@/lib/number-problems';
+import { alsoTold, canSend, hasPhone, isDoubted, outageOf, testState, whoActs } from '@/lib/number-problems';
 import { phoneWith } from '@/lib/phone-app';
 import { useUiStore } from '@/lib/stores/ui.store';
 import { cn, formatPhone } from '@/lib/utils';
@@ -326,13 +326,13 @@ function NumberTestDialog({
           <>
             {heading(
               `${name} is not receiving`,
-              'WhatsApp delivered your test, but it did not arrive here. The number is now marked red for everybody.',
+              `WhatsApp delivered your test, but it did not arrive here. The number is now marked red for everybody${alsoTold(outage, reader)}.`,
             )}
             <Problem>
               Messages from customers may be missing here.{' '}
               {reader.isManager
                 ? hasPhone(n) && `Look on the phone ${phoneWith(n)} first, so nobody waits.`
-                : outage && whoActs(outage, reader)}
+                : outage && whoActs({ ...outage, email: null }, reader)}
             </Problem>
             <DialogFooter>
               {/* On a phone its place stays, or the buttons above would move under the finger. */}

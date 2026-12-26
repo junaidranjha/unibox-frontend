@@ -1,0 +1,64 @@
+/* Settings, Approved messages: the page and the form to make one. */
+.approved-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; font-size: 13px; outline-offset: -2px; }
+.approved-row + .approved-row { border-top: 1px solid hsl(var(--border)); }
+.approved-row > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.approved-row h3 { font-size: 14px; font-weight: 600; }
+.approved-row .text { margin-top: 2px; color: var(--soft); text-wrap: pretty; white-space: pre-line; }
+.approved-row .text b { color: var(--ink); font-weight: 500; }
+.approved-row .why { margin-top: 8px; text-wrap: pretty; }
+.approved-row .why b { font-weight: 600; }
+.approved-row .why b[data-bad] { color: var(--bad); }
+.approved-row .icon-button { margin: -3px -6px 0 -4px; }
+.approved-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+
+.approved-state {
+  display: flex; flex: none; align-items: center; gap: 6px; max-width: 46%; font-size: 12px; font-weight: 500; line-height: 1.4;
+  padding-top: 2px; color: var(--soft);
+}
+.approved-state::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.approved-state[data-state='ready'] { color: var(--brand); }
+.approved-state:is([data-state='refused'], [data-state='off'], [data-state='gone'], [data-state='archived']) { color: var(--bad); }
+.approved-state:is([data-state='decide'], [data-state='turns'], [data-state='ends'], [data-state='draft']) { color: var(--ink); }
+/* Nothing is approved yet. */
+.approved-state:is([data-state='draft'], [data-state='waiting'], [data-state='sending'])::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+
+.outside-link { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.outside-link svg { flex: none; width: 11px; height: 11px; }
+.number-tags { display: flex; flex-wrap: wrap; gap: 4px 12px; min-width: 0; font-size: 13px; }
+
+.maker { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 24px; }
+.maker-preview { align-self: start; position: sticky; top: 0; padding: 14px 14px 18px; border-radius: 12px; background: var(--fill); font-size: 12px; color: var(--soft); }
+.maker-preview .bubble { max-width: 100%; margin: 8px 0 0; background: var(--win); color: var(--ink); }
+.maker-blank {
+  padding: 0 5px; border-radius: 5px; background: color-mix(in srgb, var(--n) 24%, transparent); font-weight: 500;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.maker-note { margin-bottom: 18px; padding: 12px 14px; border-radius: 12px; background: var(--fill); font-size: 13px; text-wrap: pretty; }
+.maker-note[data-bad] { background: var(--bad-fill); }
+.maker-note b { display: block; font-weight: 600; }
+.maker-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; font-size: 12px; color: var(--soft); }
+.maker-add button {
+  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px 0 7px; border-radius: 7px; background: var(--fill); color: var(--ink); font-weight: 500;
+}
+.maker-add button:hover { background: var(--fill-strong); }
+.maker-add svg { width: 12px; height: 12px; }
+.maker-numbers { display: grid; gap: 8px; }
+.maker-numbers label {
+  display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 9px 12px; border-radius: 11px; background: var(--fill);
+}
+.maker-numbers label:hover { background: var(--fill-strong); }
+.maker-numbers input { flex: none; width: 15px; height: 15px; margin: 0; }
+
+@media (max-width: 760px) {
+  .maker { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .maker-preview { position: static; }
+  .approved-row { flex-wrap: wrap; }
+  .approved-row > div:first-child { order: 3; flex-basis: 100%; }
+  .approved-row .icon-button { margin: -10px -10px -8px auto; }
+  .approved-state { flex: 1; max-width: none; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .maker-add button { height: 40px; padding: 0 10px 0 7px; border-radius: 10px; }
+  .maker-add > span { flex-basis: 100%; }
+  .outside-link { min-height: 40px; margin-block: -12px; }
+}

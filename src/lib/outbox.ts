@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { Message } from '@/types/api';
 import { patchLoaded, refetchLatest } from './api/cache';
 import { conversationsApi } from './api/endpoints';
-import { apiErrorMessage, apiErrorStatus, SERVER_PROBLEM } from './api/errors';
+import { apiErrorCode, apiErrorMessage, apiErrorStatus, SERVER_PROBLEM } from './api/errors';
 import { messagesKey, withLiveMessage, type LoadedMessages } from './api/messages';
 import { useInboxStore, type OutgoingMessage } from './stores/inbox.store';
 import { APP_NAME } from '@/lib/brand';
@@ -57,7 +57,12 @@ async function post(qc: QueryClient, message: OutgoingMessage, queuedAt: number)
   } catch (err) {
     if (!waiting()) return;
     const error = apiErrorMessage(err, `No connection to ${APP_NAME}.`, SERVER_PROBLEM);
-    fail(message, error, isRefused(err, error));
+    const isTooLate = apiErrorCode(err) === 'REPLY_TIME_OVER';
+    // The clock of this computer still said there was time, so ask for the chat again.
+    if (isTooLate) refetchLatest(qc, ['conversation', conversationId]);
+    // Text can be copied. A file would be lost, so it stays here to be sent when the customer writes.
+    if (isTooLate && file) fail(message, 'The time to answer was over.');
+    else fail(message, error, isRefused(err, error));
   }
 }
 
@@ -109,5 +114,6 @@ export async function retryMessage(qc: QueryClient, message: Message): Promise<v
     putMessage(qc, await conversationsApi.retry(message.conversationId, message.id));
   } finally {
     refetchLatest(qc, messagesKey(message.conversationId));
+    refetchLatest(qc, ['conversation', message.conversationId]); // the time to answer can be over
   }
 }

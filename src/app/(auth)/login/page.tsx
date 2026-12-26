@@ -31,7 +31,7 @@ const WHY_HERE = {
 /** The page someone wanted before signing in. Only our own pages: anyone can make a link. */
 function wantedPage(): string {
   const next = new URLSearchParams(window.location.search).get('next') ?? '';
-  return /^\/(inbox|numbers|team|settings)([/?]|$)/.test(next) ? next : '/inbox';
+  return /^\/(inbox|numbers|team|settings)([/?#]|$)/.test(next) ? next : '/inbox';
 }
 
 export default function LoginPage(): JSX.Element {

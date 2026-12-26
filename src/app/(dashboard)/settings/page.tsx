@@ -5,6 +5,8 @@ import { Trash2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { ApprovedSection } from '@/components/approved/approved-section';
+import { AlertSettings } from '@/components/settings/alerts';
 import { DeleteDataDialog } from '@/components/settings/delete-data-dialog';
 import { PageBody, Section, SectionRow } from '@/components/dashboard/section';
 import { Topbar } from '@/components/dashboard/topbar';
@@ -52,6 +54,7 @@ export default function SettingsPage(): JSX.Element {
             </div>
           </SectionRow>
         </Section>
+        <AlertSettings />
         <Section title="Workspace">
           <SectionRow className="justify-between">
             <span className="soft">Name</span>
@@ -64,6 +67,7 @@ export default function SettingsPage(): JSX.Element {
             <span>{user && ROLE_NAMES[user.role]}</span>
           </SectionRow>
         </Section>
+        {isManager(user) && <ApprovedSection />}
         <Labels canDelete={isManager(user)} />
         {user && <DeleteData user={user} />}
       </PageBody>

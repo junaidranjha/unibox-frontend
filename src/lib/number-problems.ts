@@ -1,5 +1,5 @@
-import type { ChatGap, Conversation, NumberGap, NumberOutage, OutageCause, TestNotice, WhatsAppNumber } from '@/types/api';
-import { clockTime, dayOrTime, firstName, momentOf, plural, spanOf } from './format';
+import type { ChatGap, NumberGap, NumberOutage, OutageCause, TestNotice, WhatsAppNumber } from '@/types/api';
+import { clockTime, dayOrTime, firstName, listOf, momentOf, plural, spanOf } from './format';
 import { phoneWith, UNLINKED } from './phone-app';
 
 /** Words for numbers that stopped working. Texts for agents name who can help, never a phone they may not have. */
@@ -12,6 +12,8 @@ export interface Reader {
   userId: string | undefined;
   /** "Nora or Priya", or "an admin": who can do something about it. Not this person. */
   helpers: string;
+  /** Each of them, with a name that is clear among them. */
+  managers: { userId: string; name: string }[];
   now: number;
 }
 
@@ -47,9 +49,9 @@ const SETTLES_MS = 2 * 60_000;
 export const isShort = ({ cause, since }: NumberOutage, now: number): boolean =>
   cause === 'QR' && now - new Date(since).getTime() < SETTLES_MS;
 
-const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 export const hasPhone = (n: WhatsAppNumber): boolean => !!n.phoneApp || n.provider === 'UNOFFICIAL';
-const thePhone = (n: WhatsAppNumber): string => ['the phone', phoneWith(n)].filter(Boolean).join(' ');
+export const thePhone = (n: WhatsAppNumber): string => ['the phone', phoneWith(n)].filter(Boolean).join(' ');
 
 /** Added with typed-in Meta details, rather than through Meta's own window. */
 export const isTypedIn = (n: WhatsAppNumber): boolean => n.provider === 'META' && !n.phoneApp;
@@ -109,15 +111,48 @@ export function lostMeaning(n: WhatsAppNumber, outage: NumberOutage, r: Reader):
   return `New messages still reach ${thePhone(n)}, but not this inbox.`;
 }
 
-/** For agents: who can act. For everybody: whether they were asked. */
-export function whoActs({ cause, askedAt, askedById, askedByName }: NumberOutage, r: Reader): string {
+/** Which of the others got an email about it, or get one. */
+function whoIsTold({ email }: NumberOutage, { managers }: Reader): { names: string[]; isAll: boolean } | null {
+  const told = managers.filter((m) => email?.userIds.includes(m.userId));
+  return told.length ? { names: told.map((m) => m.name), isAll: told.length === managers.length } : null;
+}
+
+/** "They got an email at 14:15." for somebody who has just read who can help. */
+function emailLine(outage: NumberOutage, r: Reader): string {
+  const told = whoIsTold(outage, r);
+  if (!told) return '';
+  const { at, isSent } = outage.email!;
+  const [who, get] = told.isAll
+    ? ['they', 'get']
+    : told.names.length > 3
+      ? [`${told.names.length} of them`, 'get']
+      : [listOf(told.names, 'and'), told.names.length > 1 ? 'get' : 'gets'];
+  if (isSent) return `${capital(who)} got an email at ${momentOf(at, r.now)}.`;
+  if (isDoubted(outage) || r.now >= new Date(at).getTime()) return `${capital(who)} ${get} an email now.`;
+  return `If it is not back by ${clockTime(at)}, ${who} ${get} an email.`;
+}
+
+/** "…marked red for everybody, and you and Priya get an email." */
+export function alsoTold(outage: NumberOutage | null, r: Reader): string {
+  if (!outage?.email) return '';
+  const { userIds, isSent } = outage.email;
+  const others = whoIsTold(outage, r)?.names ?? [];
+  const isMe = !!r.userId && userIds.includes(r.userId);
+  const names = [...(isMe ? ['you'] : []), ...(others.length > 3 ? [`${others.length} owners and admins`] : others)];
+  if (names.length === 0) return '';
+  return `, and ${listOf(names, 'and')} ${isSent ? 'got' : isMe || others.length > 1 ? 'get' : 'gets'} an email`;
+}
+
+/** For agents: who can act, and whether they know. For everybody: whether they were asked. */
+export function whoActs(outage: NumberOutage, r: Reader): string {
+  const { cause, askedAt, askedById, askedByName } = outage;
   const can =
     { NUMBER_CHANGED: 'connect the new number', PERSONAL_APP: 'move it back', ACCESS: 'renew the access', BLOCKED: 'ask WhatsApp to check this again' }[
       cause as string
     ] ?? 'reconnect it';
   const asker = askedById === r.userId ? 'You' : askedByName && firstName(askedByName);
   const asked = askedAt && asker ? `${asker} asked ${r.isManager ? 'for help' : 'them'} at ${momentOf(askedAt, r.now)}.` : '';
-  return [!r.isManager && `${capital(r.helpers)} can ${can}.`, asked].filter(Boolean).join(' ');
+  return [!r.isManager && `${capital(r.helpers)} can ${can}.`, !r.isManager && emailLine(outage, r), asked].filter(Boolean).join(' ');
 }
 
 // ---------- a test message ----------
@@ -303,30 +338,6 @@ export function gapWords(n: WhatsAppNumber, gap: NumberGap, r: Reader): { title:
 /** Customers who wrote meanwhile cannot be answered from a number that is also in the phone app until they write again. */
 const answerHow = (n: WhatsAppNumber, r: Reader): string =>
   !n.phoneApp ? 'They can be answered here.' : r.isManager ? `Answer on ${thePhone(n)}.` : `${capital(r.helpers)} can answer on the phone.`;
-
-/** Only for numbers that are also on a phone. They stay usable there. */
-export function replyClosed(
-  block: Conversation['replyBlock'],
-  customer: string,
-  n: WhatsAppNumber,
-  r: Reader,
-): { title: string; text: string } {
-  const elsewhere = `${capital(r.helpers)} can answer on the phone.`;
-  if (block === 'TOO_LATE') {
-    return {
-      title: `More than 24 hours since ${customer} last wrote`,
-      text: `WhatsApp now only lets you answer on ${r.isManager ? thePhone(n) : 'the phone'}. ${r.isManager ? '' : `${elsewhere} `}When ${customer} writes, you can answer here again.`,
-    };
-  }
-  const again = block === 'NOT_YET' ? '' : ' again';
-  const since =
-    block === 'REFUSED'
-      ? 'WhatsApp does not let you answer from here yet.'
-      : `${customer} has not written since ${r.name} was connected${again}.`;
-  return r.isManager
-    ? { title: `Answer on ${thePhone(n)}`, text: `${since} When ${customer} writes${block === 'REFUSED' ? ' again' : ''}, you can answer here.` }
-    : { title: `You can answer when ${customer} writes${again}`, text: `${since} ${elsewhere}` };
-}
 
 /** Beside a message that was not sent, instead of "Try again". */
 export function whyNotSent(n: WhatsAppNumber, name: string, manages: boolean): string {

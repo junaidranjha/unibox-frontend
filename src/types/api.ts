@@ -33,6 +33,41 @@ export interface Member {
   createdAt: string;
 }
 
+/** Yourself. Alerts only go to a confirmed address. */
+export interface Me extends Member {
+  emailConfirmedAt: string | null;
+  /** When the newest link that still works was sent. */
+  emailLinkSentAt: string | null;
+}
+
+/** One weekday somebody wants to be quiet. Times are "HH:MM" on their own clock. */
+export interface QuietDay {
+  /** 0 is Sunday. */
+  day: number;
+  all: boolean;
+  /** For a whole day: when it ends on the next one. */
+  until: string;
+  /** Otherwise. A time before `from` is on the next day. */
+  from: string;
+  to: string;
+}
+
+/** What somebody chose for one number, for themselves only. */
+export interface NumberAlert {
+  whatsappNumberId: string;
+  /** Email them when customers wait. */
+  email: boolean;
+  quiet: 'NEVER' | 'DAYS';
+  /** Counts while `quiet` is DAYS, and is kept meanwhile. */
+  quietDays: QuietDay[];
+}
+
+export interface Alerts {
+  /** Minutes: 15, 30 or 60. */
+  emailAfter: number;
+  numbers: NumberAlert[];
+}
+
 export interface Invite {
   id: string;
   email: string;
@@ -159,6 +194,11 @@ export interface NumberOutage {
   canAsk: boolean;
   /** This person closed the notice about it. */
   isHidden: boolean;
+  /**
+   * Owners and admins who got an email about it, or get one at that time if the number is not back by then.
+   * Null when nobody does, and when we cannot be sure.
+   */
+  email: { at: string; isSent: boolean; userIds: string[] } | null;
 }
 
 /**
@@ -296,14 +336,15 @@ export interface Conversation {
   waitingSince?: string | null;
   /**
    * False when WhatsApp would refuse a reply from here: the customer has not written to this connected
-   * number in the last 24 hours. Only for numbers that are also on a phone. Team notes always work.
+   * number in the last 24 hours. QR numbers have no such limit. Team notes always work.
    */
   canReply: boolean;
   /** When that ends, unless the customer writes again. */
   canReplyUntil?: string | null;
   /**
    * Why `canReply` is false. TOO_LATE: more than 24 hours since they last wrote. NOT_YET: they have not
-   * written since the number was connected. NOT_SINCE: not since it was connected again.
+   * written since the number was connected. NOT_SINCE: not since it was connected again (only on numbers
+   * that are also on a phone).
    * REFUSED: WhatsApp refused a reply although they wrote in time.
    */
   replyBlock?: 'TOO_LATE' | 'NOT_YET' | 'NOT_SINCE' | 'REFUSED' | null;
@@ -412,4 +453,77 @@ export interface Message {
 export interface Paginated<T> {
   data: T[];
   meta: { page: number; limit: number; total: number; totalPages: number };
+}
+
+/** What an approved message is now, worked out by the server from what Meta said. */
+export type ApprovedState =
+  | 'draft' // not sent yet
+  | 'sending' // Meta has not confirmed that it has it
+  | 'waiting'
+  | 'refused'
+  | 'decide' // approved, but as advertising: an owner or admin has to allow that
+  | 'ready'
+  | 'turns' // ready, and will count as advertising soon
+  | 'ends' // ready, and Meta will soon refuse it
+  | 'paused'
+  | 'off'
+  | 'archived'
+  | 'gone'; // no longer at Meta
+
+export interface DoneBy {
+  at: string;
+  /** Null when their account was deleted. */
+  userId: string | null;
+  name: string | null;
+}
+
+/** A message for customers who wrote more than 24 hours ago, or never. Meta approves each one first. */
+export interface ApprovedMessage {
+  id: string;
+  name: string;
+  /** With blanks such as [First name]. */
+  text: string;
+  language: string;
+  /** For each blank, by its name. */
+  examples: Record<string, string>;
+  /** Only the ones we prepared, and their copies. FIRST_MESSAGE is always sent to Meta as advertising. */
+  purpose: 'ASKED_US' | 'FIRST_MESSAGE' | 'ASK_NUMBER' | null;
+  state: ApprovedState;
+  /** Meta charges more for it now. */
+  isAdvertising: boolean;
+  // The rest is only filled for owners and admins.
+  sentAt: string | null;
+  /** When the announced change of its category happens. Null when Meta did not say. */
+  changesAt: string | null;
+  pausedUntil: string | null;
+  /** 1 or 2 as Meta counted, 0 when it did not say. */
+  pauses: number;
+  refusal: { reason: string | null; advice: string | null } | null;
+  /** Who allowed it although it is advertising. */
+  allowed: DoneBy | null;
+  /** Meta still takes a request to look again. `until` is null when it did not say when the change comes. */
+  newCheck: { until: string | null } | null;
+  /** Who opened Meta's page to ask for that. Nobody can know whether they did. */
+  opened: DoneBy | null;
+}
+
+export interface ApprovedMessages {
+  /** One for each Meta account. All its numbers share the messages. */
+  accounts: Array<{
+    wabaId: string;
+    messages: ApprovedMessage[];
+    /** Meta could not be asked for two days: since when. */
+    unknownSince: string | null;
+  }>;
+  /** The names of owners and admins, who can change them. */
+  managers: string[];
+}
+
+/** With the live event `approved.updated`, for owners and admins: what became of one message. */
+export interface ApprovedNews {
+  id: string;
+  name: string;
+  was: ApprovedState;
+  state: ApprovedState;
+  isAdvertising: boolean;
 }

@@ -2,6 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
+import { useActivity } from '@/lib/hooks/use-activity';
 import { useIgnoreStrayDrops } from '@/lib/hooks/use-file-drop';
 import { useCounts } from '@/lib/hooks/use-inbox-data';
 import { useSendGuard } from '@/lib/hooks/use-send-guard';
@@ -15,6 +16,7 @@ export function SocketBridge(): null {
   useSocket();
   useSendGuard();
   useIgnoreStrayDrops();
+  useActivity();
   const pathname = usePathname();
   const waiting = useCounts()?.attention ?? 0;
 

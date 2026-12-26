@@ -6,6 +6,7 @@ import { io, type Socket } from 'socket.io-client';
 import { toast } from 'sonner';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { patchLoaded, refetchLatest } from '@/lib/api/cache';
+import { sayApprovedNews } from '@/lib/approved';
 import { getFreshAccessToken, refreshRole } from '@/lib/api/client';
 import {
   dropConversation,
@@ -21,7 +22,7 @@ import { useAuthStore } from '@/lib/stores/auth.store';
 import { useConnectionStore } from '@/lib/stores/connection.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { cancelUndo, givenToast } from '@/lib/undo';
-import type { Conversation, Message, Note, WhatsAppNumber } from '@/types/api';
+import type { ApprovedNews, Conversation, Message, Note, WhatsAppNumber } from '@/types/api';
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'http://localhost:4000';
 
@@ -57,6 +58,7 @@ function refetchInbox(qc: QueryClient): void {
   for (const key of ['conversation', 'messages', 'notes', 'gaps', 'whatsapp-numbers']) {
     refetchLatest(qc, [key]);
   }
+  refetchLatest(qc, ['approved-messages']);
 }
 
 /** This user can no longer see the conversation, or never could. */
@@ -262,6 +264,11 @@ export function useSocket(): void {
         duration: 15_000,
         action: { label: 'Open Numbers', onClick: () => router.push('/numbers') },
       });
+    });
+
+    socket.on('approved.updated', (news: Partial<ApprovedNews>) => {
+      refetchLatest(qc, ['approved-messages']);
+      if (news.id) sayApprovedNews(news as ApprovedNews);
     });
 
     socket.on('conversation.hidden', ({ conversationId }: { conversationId: string }) => {

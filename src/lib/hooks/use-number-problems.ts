@@ -17,6 +17,9 @@ import { useNow } from './use-now';
 const useMembers = (): Member[] =>
   useQuery({ queryKey: ['members'], queryFn: membersApi.list, staleTime: 60_000 }).data ?? [];
 
+/** Nobody else is in the workspace, as far as we know. */
+export const useIsAlone = (): boolean => useMembers().length === 1;
+
 /** The owners and admins besides this person. Their first names, or full ones where two are the same. */
 export function useOtherManagers(): { userId: string; name: string }[] {
   const userId = useAuthStore((s) => s.user?.id);
@@ -30,11 +33,12 @@ export function useOtherManagers(): { userId: string; name: string }[] {
 /** Everything that texts about a number depend on. */
 export function useReader(): (number: WhatsAppNumber) => Reader {
   const user = useAuthStore((s) => s.user);
-  const others = useOtherManagers().map((m) => m.name);
+  const managers = useOtherManagers();
+  const others = managers.map((m) => m.name);
   const numbers = useNumbers().data;
   const now = useNow();
   const helpers = others.length === 0 ? 'an admin' : listOf(others.length > 3 ? [...others.slice(0, 2), 'another admin'] : others, 'or');
-  return (number) => ({ name: numberName(number, numbers), isManager: isManager(user), userId: user?.id, helpers, now });
+  return (number) => ({ name: numberName(number, numbers), isManager: isManager(user), userId: user?.id, helpers, managers, now });
 }
 
 /** Whether this person can do something about a number that does not work. */

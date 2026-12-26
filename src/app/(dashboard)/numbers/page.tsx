@@ -1,8 +1,9 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { Mail, Plus } from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PageBody, Section, SectionRow } from '@/components/dashboard/section';
 import { Topbar } from '@/components/dashboard/topbar';
@@ -24,15 +25,30 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { configApi, numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, loadProblem } from '@/lib/api/errors';
 import { APP_NAME } from '@/lib/brand';
+import { useAlertEmailsOn, useMe } from '@/lib/hooks/use-alerts';
+import { useFocusWhenLost } from '@/lib/hooks/use-focus-when-lost';
 import { useNumbers } from '@/lib/hooks/use-inbox-data';
+import { useCanFix } from '@/lib/hooks/use-number-problems';
 import { numberName } from '@/lib/number-name';
+import { isWorking } from '@/lib/number-problems';
 import { useAuthStore } from '@/lib/stores/auth.store';
 
 export default function NumbersPage(): JSX.Element {
   const canManage = isManager(useAuthStore((s) => s.user));
   const [adding, setAdding] = useState<'choose' | NumberWay | null>(null);
   const [dialog, setDialog] = useState<{ kind: NumberDialog; id: string } | null>(null);
-  const close = (): void => setDialog(null);
+  // A link in an email can open a window too, and then there is no button to go back to.
+  const lastOpen = useRef<string | undefined>(undefined);
+  const focusIfLost = useFocusWhenLost(() => {
+    const title = document.querySelector<HTMLElement>('main h1');
+    if (title) title.tabIndex = -1;
+    (document.querySelector<HTMLElement>(`[data-menu-of="${lastOpen.current}"]`) ?? title)?.focus();
+  });
+  const close = (): void => {
+    lastOpen.current = dialog?.id;
+    setDialog(null);
+    focusIfLost();
+  };
 
   const qc = useQueryClient();
   const turnOff = useMutation({
@@ -52,6 +68,7 @@ export default function NumbersPage(): JSX.Element {
   });
 
   const numbers = useNumbers();
+  const me = useMe(useAlertEmailsOn() && canManage).data;
   const { data: config, isPending: loading } = useQuery({ queryKey: ['public-config'], queryFn: configApi.get });
   const metaOn = !!config?.embeddedSignup.enabled && !!config.embeddedSignup.metaAppId;
   const threeSixtyOn = !!config?.threeSixtyDialog.enabled;
@@ -59,6 +76,34 @@ export default function NumbersPage(): JSX.Element {
   const phoneOn = phoneAppOn(config);
   const detailsOn = !loading && metaDetailsOn(config);
   const canAdd = loading || metaOn || threeSixtyOn || qrOn || phoneOn || detailsOn;
+
+  // The button in an email about a number that stopped working.
+  const canFix = useCanFix();
+  const isLoaded = !loading && !!numbers.data;
+  useEffect(() => {
+    const id = isLoaded && new URLSearchParams(window.location.search).get('fix');
+    const number = id && numbers.data?.find((n) => n.id === id);
+    if (!id) return;
+    window.history.replaceState(null, '', window.location.pathname); // once only, also after a reload
+    const say = (text: string): void => void toast.message(text, { duration: 10_000 });
+    if (!number) {
+      say(canManage ? 'This number is not here any more.' : 'This number is not one of yours.');
+      return;
+    }
+    const name = numberName(number, numbers.data);
+    if (!number.isActive) {
+      say(
+        !number.isConnected
+          ? `${name} is turned off and not connected, so no messages arrive here.`
+          : number.outage?.cause === 'TEST'
+            ? `${name} is turned off, and a test message did not arrive on it.`
+            : `${name} is turned off, so nobody can send from it.`,
+      );
+    } else if (isWorking(number)) toast.success(`${name} works again`);
+    else if (canFix(number)) setDialog({ kind: 'reconnect', id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the numbers have loaded
+  }, [isLoaded]);
+
   // A single way needs no window to choose it.
   const onlyOne = !detailsOn && !threeSixtyOn && qrOn !== phoneOn;
   const chosen = numbers.data?.find((n) => n.id === dialog?.id);
@@ -73,6 +118,15 @@ export default function NumbersPage(): JSX.Element {
     <>
       <Topbar title="Numbers" />
       <PageBody>
+        {canManage && !!numbers.data?.length && me && !me.emailConfirmedAt && (
+          <div className="notice !m-0 !w-full !max-w-none" data-wraps>
+            <Mail aria-hidden="true" />
+            <p className="min-w-0 flex-1 text-pretty">We can’t email you when a number stops.</p>
+            <Link className="pill" href="/settings#alerts">
+              Confirm your address
+            </Link>
+          </div>
+        )}
         <Section
           title="Your WhatsApp numbers"
           description={
