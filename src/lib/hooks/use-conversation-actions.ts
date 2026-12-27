@@ -9,9 +9,10 @@ import { conversationsApi, membersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { contactName, firstName } from '@/lib/format';
 import { useAuthStore } from '@/lib/stores/auth.store';
+import { isPutAside, staysListed, toCome, whenText } from '@/lib/reminder';
 import { offerUndo } from '@/lib/undo';
 import { useInboxStore } from '@/lib/stores/inbox.store';
-import type { Conversation, ConversationStatus, WhatsAppNumber } from '@/types/api';
+import type { Conversation, ConversationCounts, ConversationStatus, Reminder, WhatsAppNumber } from '@/types/api';
 
 export interface Assignee {
   userId: string;
@@ -20,7 +21,7 @@ export interface Assignee {
 
 const isNowhere = (): boolean => !document.activeElement || document.activeElement === document.body;
 
-/** Resolve, reopen, assign and mark as unread: shown at once, sent in the background, and undoable. */
+/** Resolve, reopen, assign, mark as unread and remind: shown at once, sent in the background, and undoable. */
 export function useConversationActions(): {
   setStatus: (conversation: Conversation, status: ConversationStatus) => void;
   /** For the whole team. An open chat closes, because opening it is what clears the mark. */
@@ -29,6 +30,9 @@ export function useConversationActions(): {
   assign: (conversation: Conversation, to: Assignee | null) => void;
   /** An agent gives up their own chat. Asks first if they could not take it back. */
   release: (conversation: Conversation) => void;
+  /** A chat that nobody has becomes theirs. */
+  setReminder: (conversation: Conversation, at: string) => void;
+  removeReminder: (conversation: Conversation) => void;
 } {
   const qc = useQueryClient();
   const me = useAuthStore((s) => s.user?.id);
@@ -56,6 +60,29 @@ export function useConversationActions(): {
     }
   }
 
+  const putReminder = (id: string, reminder: Reminder, before: Partial<Conversation>, taken: Partial<Conversation> = {}): Promise<boolean> =>
+    apply(
+      id,
+      { reminder, ...taken },
+      before,
+      () => conversationsApi.setReminder(id, { at: reminder.at, userId: reminder.userId === me ? undefined : reminder.userId }),
+      'The reminder was not set. Try again.',
+    );
+
+  const dropReminder = async (id: string, before: Partial<Conversation>): Promise<boolean> => {
+    const isDropped = await apply(id, { reminder: null }, before, () => conversationsApi.removeReminder(id), 'The reminder was not removed. Try again.');
+    refetchLatest(qc, ['events', id]); // the chat asked for them before this was saved
+    return isDropped;
+  };
+
+  /** After an undo. Its time can be over by then. */
+  const restoreReminder = (id: string, reminder: Reminder | null | undefined): void => {
+    if (reminder && new Date(reminder.at).getTime() > Date.now()) void putReminder(id, reminder, { reminder: null });
+  };
+
+  const isRemoved = (reminder: Reminder | null | undefined): string =>
+    reminder ? `. ${reminder.userId === me ? 'Your' : `${firstName(reminder.userName)}’s`} reminder is removed.` : '';
+
   const saveStatus = (
     id: string,
     status: ConversationStatus,
@@ -63,7 +90,7 @@ export function useConversationActions(): {
   ): Promise<boolean> =>
     apply(
       id,
-      status === 'RESOLVED' ? { status, waitingSince: null } : { status },
+      status === 'RESOLVED' ? { status, waitingSince: null, reminder: null } : { status },
       before,
       () => conversationsApi.updateStatus(id, status),
       'Could not change this chat. Try again.',
@@ -72,7 +99,7 @@ export function useConversationActions(): {
   const saveAssignee = (
     id: string,
     to: Assignee | null,
-    before: Conversation['assignment'],
+    before: Pick<Conversation, 'assignment' | 'reminder'>,
   ): Promise<boolean> =>
     apply(
       id,
@@ -82,32 +109,69 @@ export function useConversationActions(): {
           userName: to.name,
           assignedAt: new Date().toISOString(),
         },
+        reminder: null, // it belonged to whoever had the chat
       },
-      { assignment: before },
+      before,
       // Assigning without a user means "choose someone" to the server, so removing is its own call.
       () => (to ? conversationsApi.assign(id, to.userId) : conversationsApi.unassign(id)),
       'Could not assign this chat. Try again.',
     );
 
   function assign(conversation: Conversation, to: Assignee | null): void {
-    const { id, assignment, contact } = conversation;
+    const { id, assignment, contact, reminder } = conversation;
+    const coming = toCome(conversation);
     if ((assignment?.userId ?? null) === (to?.userId ?? null)) return;
     const before = assignment ? { userId: assignment.userId, name: assignment.userName } : null;
     const name = contactName(contact);
-    void saveAssignee(id, to, assignment).then((saved) => {
+    void saveAssignee(id, to, { assignment, reminder }).then((saved) => {
       if (!saved) return;
       offerUndo(
         id,
         to
-          ? `Assigned ${name} to ${to.userId === me ? 'you' : firstName(to.name)}`
-          : `${name} is now unassigned`,
+          ? `Assigned ${name} to ${to.userId === me ? 'you' : firstName(to.name)}${isRemoved(coming)}`
+          : `${name} is now unassigned${isRemoved(coming)}`,
         () =>
           void saveAssignee(
             id,
             before,
-            to && { userId: to.userId, userName: to.name, assignedAt: new Date().toISOString() },
-          ),
+            { assignment: to && { userId: to.userId, userName: to.name, assignedAt: new Date().toISOString() }, reminder: null },
+          ).then((undone) => undone && restoreReminder(id, coming)),
       );
+    });
+  }
+
+  function setReminder(conversation: Conversation, at: string): void {
+    const { id, assignment, contact } = conversation;
+    const user = useAuthStore.getState().user;
+    if (!user) return;
+    const mine = { userId: user.id, userName: user.name };
+    const now = new Date().toISOString();
+    const earlier = toCome(conversation);
+    const alone = isAlone();
+    const reminder = { ...mine, at, setAt: now, returnedAt: null };
+    const taken = { assignment: assignment ?? { ...mine, assignedAt: now } };
+    void putReminder(id, reminder, { assignment, reminder: conversation.reminder }, taken).then(async (saved) => {
+      if (!saved) return;
+      const took = !assignment && !(await alone) ? ' The chat is yours now.' : '';
+      offerUndo(
+        id,
+        `Reminder set: ${contactName(contact)}, ${whenText(at, Date.now())}.${took} ${staysListed(conversation) ? 'It stays in the lists.' : 'It is under “Reminders”.'}`,
+        () => {
+          if (!assignment) void saveAssignee(id, null, { ...taken, reminder }); // the reminder goes with it
+          else if (earlier) void putReminder(id, earlier, { reminder });
+          else void dropReminder(id, { reminder });
+        },
+      );
+    });
+  }
+
+  function removeReminder(conversation: Conversation): void {
+    const { id, contact, reminder } = conversation;
+    void dropReminder(id, { reminder }).then((saved) => {
+      if (!saved) return;
+      const name = contactName(contact);
+      const whose = reminder && reminder.userId !== me ? `${firstName(reminder.userName)}’s reminder` : 'Reminder';
+      offerUndo(id, staysListed(conversation) ? `${whose} for ${name} removed` : `${whose} removed. ${name} is back in the list`, () => restoreReminder(id, reminder));
     });
   }
 
@@ -147,9 +211,11 @@ export function useConversationActions(): {
     setTimeout(() => isNowhere() && rowToFocus(id)?.focus(), 60);
     const mine = { unreadMark: { userId: me } };
     const alone = isAlone();
+    const isAway = isPutAside(conversation, qc.getQueryData<ConversationCounts>(['conversation-counts'])?.mentions);
     void saveUnread(id, { marked: true }, mine, { unreadMark }).then(async (saved) => {
       if (saved) {
-        offerUndo(id, (await alone) ? 'Marked as unread.' : 'Marked as unread for your team.', () => {
+        const where = isAway ? ' It is under “Reminders”.' : '';
+        offerUndo(id, `Marked as unread${where || (await alone) ? '' : ' for your team'}.${where}`, () => {
           void saveUnread(id, { marked: false }, { unreadMark: null }, mine).then(sayUndone);
           if (wasOpen) useInboxStore.getState().setSelected(id);
         });
@@ -184,6 +250,8 @@ export function useConversationActions(): {
 
   return {
     assign,
+    setReminder,
+    removeReminder,
     markUnread,
     markRead,
     release: (conversation) => {
@@ -193,11 +261,12 @@ export function useConversationActions(): {
       else useInboxStore.setState({ handOver: { conversation, to: null } });
     },
     setStatus: (conversation, status) => {
-      const { id, status: before, waitingSince, contact } = conversation;
-      void saveStatus(id, status, { status: before, waitingSince }).then((saved) => {
+      const { id, status: before, waitingSince, contact, reminder } = conversation;
+      const coming = toCome(conversation);
+      void saveStatus(id, status, { status: before, waitingSince, reminder }).then((saved) => {
         if (!saved) return;
-        offerUndo(id, `${status === 'RESOLVED' ? 'Resolved' : 'Reopened'} ${contactName(contact)}`, () =>
-          void saveStatus(id, before, { status, waitingSince: null }),
+        offerUndo(id, `${status === 'RESOLVED' ? 'Resolved' : 'Reopened'} ${contactName(contact)}${isRemoved(coming)}`, () =>
+          void saveStatus(id, before, { status, waitingSince: null, reminder: null }).then((undone) => undone && restoreReminder(id, coming)),
         );
       });
     },

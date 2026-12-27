@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { Fragment, useEffect } from 'react';
+import { Logo } from '@/components/ui/logo';
 import { useAuthStore } from '@/lib/stores/auth.store';
 
 export function AuthGate({ children }: { children: React.ReactNode }): JSX.Element | null {
@@ -17,7 +18,8 @@ export function AuthGate({ children }: { children: React.ReactNode }): JSX.Eleme
 
   if (!hydrated || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[var(--side)] px-4 text-sm text-muted-foreground">
+        <Logo />
         Loading…
       </div>
     );

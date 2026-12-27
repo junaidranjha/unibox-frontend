@@ -1,9 +1,12 @@
 import { api } from './client';
 import type {
+  FreeReplies,
   Alerts,
+  ApprovedForChat,
   ApprovedMessage,
   ApprovedMessages,
   AuthResponse,
+  ChatEvent,
   ChatGap,
   ConnectionStatus,
   Conversation,
@@ -13,17 +16,23 @@ import type {
   CreatedInvite,
   Invite,
   InvitePreview,
+  KnownPerson,
   Label,
+  LookUp,
   Me,
   Member,
   Mentionable,
   Message,
+  MyFirstSteps,
+  NewChatOptions,
   Note,
   NumberAlert,
   NumberColor,
+  NumberHours,
   OutageCause,
   OutageResult,
   Paginated,
+  Permission,
   Role,
   SavedReply,
   TestNotice,
@@ -49,6 +58,18 @@ export interface PublicConfig {
   approvedMessages?: {
     enabled: boolean;
   };
+  /** Welcome and away messages. Missing from a backend from before they existed. */
+  autoMessages?: {
+    enabled: boolean;
+  };
+  /** Answering one message, and reacting. Missing from a backend from before they existed. */
+  replyTools?: {
+    enabled: boolean;
+  };
+  /** Customers who hide their phone number. Missing from a backend from before they existed. */
+  hiddenNumbers?: {
+    enabled: boolean;
+  };
   threeSixtyDialog: {
     enabled: boolean;
   };
@@ -61,6 +82,12 @@ export interface PublicConfig {
   /** Emails about customers who wait and numbers that stopped working. Missing from a backend that has none. */
   alertEmails?: {
     enabled: boolean;
+  };
+  /** Creating a workspace. Missing from a backend from before it could be closed. */
+  publicSignup?: {
+    enabled: boolean;
+    /** Where to ask for early access while it is closed. */
+    earlyAccessUrl: string | null;
   };
 }
 
@@ -112,8 +139,16 @@ export const meApi = {
 /** Your own alerts. */
 export const alertsApi = {
   get: () => api.get<Alerts>('/me/alerts').then((r) => r.data),
-  update: (body: { emailAfter: number }) => api.patch<void>('/me/alerts', body).then((r) => r.data),
+  update: (body: { emailAfter?: number; popupText?: boolean }) => api.patch<void>('/me/alerts', body).then((r) => r.data),
   saveNumbers: (numbers: NumberAlert[]) => api.put<void>('/me/alerts/numbers', { numbers }).then((r) => r.data),
+};
+
+export const firstStepsApi = {
+  get: () => api.get<MyFirstSteps>('/me/first-steps').then((r) => r.data),
+  update: (state: 'OPEN' | 'HIDDEN' | 'DONE') => api.patch<void>('/me/first-steps', { state }).then((r) => r.data),
+  /** For the whole workspace. */
+  setWorksAlone: (worksAlone: boolean) =>
+    api.put<void>('/me/first-steps/works-alone', { worksAlone }).then((r) => r.data),
 };
 
 export const workspaceApi = {
@@ -148,6 +183,8 @@ export const numbersApi = {
   }) => api.post<WhatsAppNumber>('/whatsapp-numbers', body).then((r) => r.data),
   update: (id: string, body: Partial<{ displayName: string; accessToken: string; isActive: boolean; color: NumberColor }>) =>
     api.patch<WhatsAppNumber>(`/whatsapp-numbers/${id}`, body).then((r) => r.data),
+  saveHours: (id: string, hours: NumberHours) =>
+    api.put<void>(`/whatsapp-numbers/${id}/hours`, hours).then((r) => r.data),
   remove: (id: string) => api.delete<void>(`/whatsapp-numbers/${id}`).then((r) => r.data),
   assignUsers: (id: string, userIds: string[]) =>
     api.put<WhatsAppNumber>(`/whatsapp-numbers/${id}/assignments`, { userIds }).then((r) => r.data),
@@ -167,12 +204,17 @@ export const numbersApi = {
     displayName: string;
     displayPhone: string;
     engine?: 'BAILEYS' | 'WWEBJS';
+    /** The person read that WhatsApp may block the number, and accepts it. */
+    acceptsRisk: true;
   }) => api.post<WhatsAppNumber>('/whatsapp-numbers/unofficial/connect', body, SLOW).then((r) => r.data),
   connectionStatus: (id: string) =>
     api.get<ConnectionStatus>(`/whatsapp-numbers/${id}/connection`).then((r) => r.data),
-  /** Link an existing number again. It keeps its chats. Then poll connectionStatus. */
-  reconnect: (id: string) =>
-    api.post<ConnectionStatus>(`/whatsapp-numbers/${id}/reconnect`, undefined, SLOW).then((r) => r.data),
+  /**
+   * Link an existing number again. It keeps its chats. Then poll connectionStatus. One with a QR code needs
+   * `acceptsRisk` once, see `qrRiskAccepted`.
+   */
+  reconnect: (id: string, acceptsRisk?: true) =>
+    api.post<ConnectionStatus>(`/whatsapp-numbers/${id}/reconnect`, acceptsRisk && { acceptsRisk }, SLOW).then((r) => r.data),
   requestPairingCode: (id: string, phoneNumber: string) =>
     api
       .post<{ pairingCode: string; status: string }>(`/whatsapp-numbers/${id}/pairing-code`, { phoneNumber })
@@ -203,6 +245,12 @@ export const numbersApi = {
     api.post<void>(`/whatsapp-numbers/${id}/test/undo`, { testId }).then((r) => r.data),
   hideTest: (id: string, testId: string, notice: TestNotice) =>
     api.post<void>(`/whatsapp-numbers/${id}/test/hide`, { testId, notice }).then((r) => r.data),
+  freeReplies: () => api.get<FreeReplies[]>('/whatsapp-numbers/free-replies').then((r) => r.data),
+  /** Meta has a payment method, somebody says. */
+  sayPaid: (id: string) => api.post<void>(`/whatsapp-numbers/${id}/free-replies/paid`).then((r) => r.data),
+  askAboutFree: (id: string) => api.post<void>(`/whatsapp-numbers/${id}/free-replies/ask`).then((r) => r.data),
+  hideFree: (id: string, state: FreeReplies['state']) =>
+    api.post<void>(`/whatsapp-numbers/${id}/free-replies/hide`, { state }).then((r) => r.data),
 };
 
 export const conversationsApi = {
@@ -218,20 +266,34 @@ export const conversationsApi = {
   /** The same customer's chats on your other numbers. */
   related: (id: string) =>
     api.get<Conversation[]>(`/conversations/${id}/related`).then((r) => r.data),
-  listMessages: (id: string, params?: { limit?: number; before?: string }) =>
+  listMessages: (id: string, params?: { limit?: number; before?: string; from?: string }) =>
     api.get<Message[]>(`/conversations/${id}/messages`, { params }).then((r) => r.data),
   /** Repeating a request with the same clientId never sends a second message. */
-  send: (id: string, body: { text: string; clientId: string }) =>
+  send: (id: string, body: { text: string; clientId: string; replyTo?: string; asksForNumber?: boolean }) =>
     api.post<Message>(`/conversations/${id}/messages`, body, SLOW).then((r) => r.data),
-  sendFile: (id: string, body: { file: File; caption: string; clientId: string }) => {
+  /** What can be sent once the 24 hours are over. */
+  approved: (id: string) => api.get<ApprovedForChat>(`/conversations/${id}/messages/approved`).then((r) => r.data),
+  /** Meta charges for it. It goes out only if it is still what the person saw. */
+  sendApproved: (
+    id: string,
+    body: { approvedMessageId: string; values: Record<string, string>; text: string; isAdvertising: boolean; clientId: string; afterId: string | null; agreed?: boolean },
+  ) => api.post<Message>(`/conversations/${id}/messages/approved`, body, SLOW).then((r) => r.data),
+  sendFile: (id: string, body: { file: File; caption: string; clientId: string; replyTo?: string }) => {
     const form = new FormData();
     form.append('file', body.file, body.file.name);
     if (body.caption) form.append('caption', body.caption);
     form.append('clientId', body.clientId);
+    if (body.replyTo) form.append('replyTo', body.replyTo);
     return api.post<Message>(`/conversations/${id}/messages/media`, form, UPLOAD).then((r) => r.data);
   },
   retry: (id: string, messageId: string) =>
     api.post<Message>(`/conversations/${id}/messages/${messageId}/retry`, undefined, UPLOAD).then((r) => r.data),
+  /** `undo` gives back the reaction that this person's own replaced or took away. */
+  react: (id: string, messageId: string, body: { emoji: string | null; undo?: boolean }) =>
+    api.put<Message>(`/conversations/${id}/messages/${messageId}/reaction`, body, SLOW).then((r) => r.data),
+  /** An answer to one message: those after it stay in "Needs reply". */
+  keepWaiting: (id: string, messageId: string) =>
+    api.post<Conversation>(`/conversations/${id}/messages/${messageId}/keep-waiting`).then((r) => r.data),
   markRead: (id: string) => api.post<void>(`/conversations/${id}/read`).then((r) => r.data),
   /** `count` is 0 to mark the messages as read, or what it was before to undo that. */
   updateUnread: (id: string, body: { marked: boolean; count?: number }) =>
@@ -242,7 +304,12 @@ export const conversationsApi = {
     api.post<Conversation>(`/conversations/${id}/assignment`, { userId }).then((r) => r.data),
   unassign: (id: string) =>
     api.delete<Conversation>(`/conversations/${id}/assignment`).then((r) => r.data),
+  /** Without `userId` it is yours. Managers put back the one of whoever has the chat. */
+  setReminder: (id: string, body: { at: string; userId?: string }) =>
+    api.put<Conversation>(`/conversations/${id}/reminder`, body).then((r) => r.data),
+  removeReminder: (id: string) => api.delete<Conversation>(`/conversations/${id}/reminder`).then((r) => r.data),
   gaps: (id: string) => api.get<ChatGap[]>(`/conversations/${id}/gaps`).then((r) => r.data),
+  events: (id: string) => api.get<ChatEvent[]>(`/conversations/${id}/events`).then((r) => r.data),
   notes: (id: string) => api.get<Note[]>(`/conversations/${id}/notes`).then((r) => r.data),
   addNote: (id: string, body: { text: string; mentionedUserIds: string[] }) =>
     api.post<Note>(`/conversations/${id}/notes`, body).then((r) => r.data),
@@ -288,5 +355,30 @@ export const approvedApi = {
   allow: (id: string) => api.post<ApprovedMessage>(`/approved-messages/${id}/allow`).then((r) => r.data),
   stop: (id: string) => api.post<ApprovedMessage>(`/approved-messages/${id}/stop`).then((r) => r.data),
   opened: (id: string) => api.post<ApprovedMessage>(`/approved-messages/${id}/opened`).then((r) => r.data),
+  /** This person was told what approved messages are. */
+  seen: () => api.post<unknown>('/approved-messages/seen').then(() => undefined),
   remove: (id: string) => api.delete<unknown>(`/approved-messages/${id}`, SLOW).then(() => undefined),
+};
+
+/** Who to write to: a phone number with its country code, or somebody known. */
+export type NewChatTo = { whatsappNumberId: string } & ({ phone: string } | { contactId: string; chatId?: string });
+
+export const newChatsApi = {
+  options: () => api.get<NewChatOptions>('/new-chats/options').then((r) => r.data),
+  people: (q: string) => api.get<KnownPerson[]>('/new-chats/people', { params: { q } }).then((r) => r.data),
+  lookUp: (to: NewChatTo) => api.post<LookUp>('/new-chats/look-up', to).then((r) => r.data),
+  /** Never sent without `agreed`. The same clientId is not sent twice. */
+  start: (
+    body: NewChatTo & {
+      name?: string;
+      agreed: boolean;
+      approvedMessageId?: string;
+      values?: Record<string, string>;
+      isAdvertising?: boolean;
+      text: string;
+      clientId: string;
+    },
+  ) => api.post<{ conversationId: string; message: Message }>('/new-chats', body).then((r) => r.data),
+  permissions: (conversationId: string) =>
+    api.get<{ permissions: Permission[] }>(`/new-chats/permission/${conversationId}`).then((r) => r.data.permissions),
 };

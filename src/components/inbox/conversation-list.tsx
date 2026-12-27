@@ -1,25 +1,34 @@
 'use client';
 
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { Search, X } from 'lucide-react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlarmClock, ChevronRight, Search, SquarePen, X } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { SidebarToggle } from '@/components/dashboard/sidebar-toggle';
 import { Skeleton } from '@/components/ui/skeleton';
 import { loadedConversations } from '@/lib/api/conversations';
+import { IconButton } from '@/components/ui/icon-button';
 import { NumberName } from '@/components/ui/number-mark';
-import { conversationsApi } from '@/lib/api/endpoints';
+import { configApi, conversationsApi } from '@/lib/api/endpoints';
 import { loadProblem } from '@/lib/api/errors';
 import { plural } from '@/lib/format';
+import { useFirstSteps } from '@/lib/hooks/use-first-steps';
 import { useCounts, useNumbers } from '@/lib/hooks/use-inbox-data';
 import { useLongPress } from '@/lib/hooks/use-long-press';
+import { useFromNumbers } from '@/lib/hooks/use-new-chat';
 import { useNow } from '@/lib/hooks/use-now';
 import { numberName } from '@/lib/number-name';
+import { isBack, isPutAside, toCome } from '@/lib/reminder';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import type { Conversation, ConversationScope } from '@/types/api';
+import { FirstStepsRow } from './first-steps';
 import { ConversationMenu, isManager } from './conversation-menu';
 import { ConversationRow } from './conversation-row';
+
+/** With the list of all countries, so only for those who write to somebody new. */
+const NewChatDialog = dynamic(() => import('./new-chat-dialog').then((m) => m.NewChatDialog), { ssr: false });
 
 const PAGE = 50;
 const SCOPES: { scope: ConversationScope; label: string }[] = [
@@ -33,6 +42,7 @@ const NOTHING: Record<ConversationScope, [string, string]> = {
   'needs-reply': ['Nobody is waiting', 'Chats that need an answer appear here, longest wait first.'],
   mine: ['No chats assigned to you', 'Chats you take or are given appear here.'],
   unassigned: ['Every chat has someone', 'Chats that nobody has taken yet appear here.'],
+  reminders: ['No reminders', 'Open a chat and choose “Remind me” to have it come back when you need it.'],
 };
 
 function useDebounced(value: string, ms: number): string {
@@ -45,24 +55,26 @@ function useDebounced(value: string, ms: number): string {
 }
 
 /**
- * In "Mine", chats that somebody gave this person come first until they are opened. An opened one
- * keeps its place until the filter, number or search changes: if it moved at once, the second click
- * of a double-click would open the chat below it.
+ * Chats that come back because this person asked for it stand first until they are opened, and in "Mine"
+ * then those that somebody gave them. An opened one keeps its place until the filter, number or search
+ * changes: if it moved at once, the second click of a double-click would open the chat below it.
  */
 function useSteadyOrder(
   chats: Conversation[],
   viewerId: string | undefined,
   scope: ConversationScope,
   filter: string,
+  isByTime: boolean,
 ): Conversation[] {
   const qc = useQueryClient();
   const first = useRef<{ view: string; ids: string[] }>({ view: '', ids: [] });
   const view = `${scope} ${filter}`;
   if (first.current.view !== view) first.current = { view, ids: [] };
-  if (scope !== 'mine') return chats;
+  if (!isByTime) return chats;
+  const isFirst = (c: Conversation): boolean => isBack(c, viewerId) || (scope === 'mine' && !!c.assignment?.isNew);
 
   const { ids } = first.current;
-  const arrived = chats.filter((c) => c.assignment?.isNew && !ids.includes(c.id)).map((c) => c.id);
+  const arrived = chats.filter((c) => isFirst(c) && !ids.includes(c.id)).map((c) => c.id);
   if (arrived.length > 0) first.current.ids = [...arrived, ...ids];
   const top = first.current.ids
     // Once opened it may belong on a page of the list that is not loaded.
@@ -70,6 +82,9 @@ function useSteadyOrder(
     .filter((c): c is Conversation => !!c && c.assignment?.userId === viewerId);
   return [...top, ...chats.filter((c) => !first.current.ids.includes(c.id))];
 }
+
+/** Somebody looks for a phone number. */
+const NUMBER_PART = /^[+\d\s()-]{3,}$/;
 
 export function ConversationList(): JSX.Element {
   const {
@@ -88,8 +103,11 @@ export function ConversationList(): JSX.Element {
   const counts = useCounts();
   const now = useNow();
   const q = useDebounced(search.trim(), 250);
+  const config = useQuery({ queryKey: ['public-config'], queryFn: configApi.get });
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [isStarting, setStarting] = useState(false);
+  const canStart = !!useFromNumbers()?.length;
 
   const list = useInfiniteQuery({
     queryKey: ['conversations', { numberFilter, scope, q }] as const,
@@ -106,7 +124,17 @@ export function ConversationList(): JSX.Element {
     // While typing, keep the last results instead of flashing an empty list.
     placeholderData: (previous, query) => (query?.queryKey[1].q !== q ? previous : undefined),
   });
-  const chats = useSteadyOrder(loadedConversations(list.data), viewerId, scope, `${numberFilter} ${q}`);
+  const isLater = scope === 'reminders';
+  const ordered = useSteadyOrder(
+    loadedConversations(list.data),
+    viewerId,
+    scope,
+    `${numberFilter} ${q}`,
+    !q && !isLater && scope !== 'needs-reply',
+  );
+  // At once, also for the ones that a colleague puts aside.
+  const chats = isLater ? ordered.filter(toCome) : q ? ordered : ordered.filter((c) => !isPutAside(c, counts?.mentions));
+  const scopeBefore = useRef<ConversationScope>('all');
   const { fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = list;
 
   const end = useRef<HTMLDivElement>(null);
@@ -144,6 +172,9 @@ export function ConversationList(): JSX.Element {
   const given = number
     ? counts?.givenByNumber[number.id] ?? 0
     : Object.values(counts?.givenByNumber ?? {}).reduce((sum, n) => sum + n, 0);
+  const later = number
+    ? counts?.remindersByNumber[number.id] ?? 0
+    : Object.values(counts?.remindersByNumber ?? {}).reduce((sum, n) => sum + n, 0);
   const news = [unread > 0 && `${unread} unread`, given > 0 && `${given} new to you`].filter(Boolean);
   const total = list.data?.pages[0]?.meta.total;
   const tabStop = [focusedId, openId].find((id) => chats.some((c) => c.id === id)) ?? chats[0]?.id;
@@ -188,11 +219,14 @@ export function ConversationList(): JSX.Element {
   const numberTitle = number && numberName(number, numbers.data);
   const narrowed = !!number || scope !== 'all';
   const noNumbers = numbers.data?.length === 0;
+  const steps = useFirstSteps().state;
+  // Until it is known whether the first steps are there, for which there is another start.
+  const isWaiting = noNumbers && steps === undefined;
   const [nothing, hint] = q
     ? narrowed
       ? [
           'No chats found here',
-          `Searched only ${[numberTitle, scope !== 'all' && `“${SCOPES.find((s) => s.scope === scope)!.label}”`]
+          `Searched only ${[numberTitle, scope !== 'all' && `“${SCOPES.find((s) => s.scope === scope)?.label ?? 'Reminders'}”`]
             .filter(Boolean)
             .join(', ')}.`,
         ]
@@ -210,19 +244,26 @@ export function ConversationList(): JSX.Element {
       <div className="toolbar">
         <SidebarToggle />
         <h1 className="min-w-0 flex-1 pl-1 text-[15px] font-bold leading-tight">
-          {number ? <NumberName number={number} /> : <span className="cut">All chats</span>}
+          {isLater ? <span className="cut">Reminders</span> : number ? <NumberName number={number} /> : <span className="cut">All chats</span>}
           <small className="soft digits block text-[11px] font-normal">
-            {news.length > 0 ? news.join(', ') : total === undefined ? '\u00a0' : plural(total, 'chat')}
+            {isLater
+              ? `${plural(later, 'chat')}${numberTitle ? ` on ${numberTitle}` : ''}`
+              : news.length > 0 ? news.join(', ') : total === undefined ? '\u00a0' : plural(total, 'chat')}
           </small>
         </h1>
-        {number && (
+        {(number || isLater) && (
           <button
             type="button"
-            className="h-7 touch:h-10 rounded-full px-2.5 text-xs font-medium text-primary hover:bg-[var(--fill)]"
-            onClick={() => setNumberFilter(null)}
+            className="h-7 touch:h-10 rounded-full bg-[var(--fill)] px-2.5 text-xs font-medium text-primary hover:bg-[var(--fill-strong)]"
+            onClick={() => (isLater ? setScope(scopeBefore.current) : setNumberFilter(null))}
           >
-            Show all
+            {isLater ? 'Show chats' : 'Show all'}
           </button>
+        )}
+        {canStart && (
+          <IconButton label="New chat" className="touch:h-10 touch:w-10 touch:rounded-full" onClick={() => setStarting(true)}>
+            <SquarePen className="h-4 w-4" />
+          </IconButton>
         )}
       </div>
 
@@ -281,6 +322,25 @@ export function ConversationList(): JSX.Element {
             </button>
           ))}
         </div>
+        {later > 0 && !isLater && !search && (
+          <button
+            type="button"
+            className="later-row"
+            onClick={() => {
+              scopeBefore.current = scope;
+              setScope('reminders');
+            }}
+          >
+            <AlarmClock aria-hidden="true" />
+            <span className="flex-1">Reminders</span>
+            <span className="soft digits">
+              {later}
+              <span className="sr-only"> {later === 1 ? 'chat' : 'chats'}</span>
+            </span>
+            <ChevronRight aria-hidden="true" />
+          </button>
+        )}
+        {!noNumbers && !isLater && !search && <FirstStepsRow />}
       </div>
 
       <div
@@ -297,7 +357,7 @@ export function ConversationList(): JSX.Element {
         onContextMenu={onContextMenu}
         {...press}
       >
-        {list.isPending && <LoadingRows />}
+        {(list.isPending || isWaiting) && <LoadingRows />}
         {list.isError && !list.data && (
           <div className="nothing" role="alert">
             <b>Chats did not load</b>
@@ -307,7 +367,7 @@ export function ConversationList(): JSX.Element {
             </button>
           </div>
         )}
-        {list.isSuccess && chats.length === 0 && (
+        {list.isSuccess && chats.length === 0 && !isWaiting && (
           <div className="nothing" role="status">
             <b>{nothing}</b>
             {hint}
@@ -323,7 +383,7 @@ export function ConversationList(): JSX.Element {
                 Search all chats
               </button>
             )}
-            {!q && noNumbers && isManager(viewer) && (
+            {!q && noNumbers && steps !== 'OPEN' && isManager(viewer) && (
               <Link href="/numbers" className="pill">
                 Connect your first number
               </Link>
@@ -344,6 +404,9 @@ export function ConversationList(): JSX.Element {
             now={now}
           />
         ))}
+        {q && list.isSuccess && !hasNextPage && NUMBER_PART.test(q) && config.data?.hiddenNumbers?.enabled && (
+          <p className="list-foot">Some customers hide their phone number. Find them by name or username.</p>
+        )}
         {hasNextPage && (
           <div ref={end} className="p-3 text-center">
             {isFetchNextPageError ? (
@@ -360,6 +423,7 @@ export function ConversationList(): JSX.Element {
       {menu && menuChat && (
         <ConversationMenu conversation={menuChat} at={menu} onClose={() => setMenu(null)} />
       )}
+      {isStarting && <NewChatDialog onClose={() => setStarting(false)} />}
     </section>
   );
 }

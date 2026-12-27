@@ -332,7 +332,7 @@ function NumberTestDialog({
               Messages from customers may be missing here.{' '}
               {reader.isManager
                 ? hasPhone(n) && `Look on the phone ${phoneWith(n)} first, so nobody waits.`
-                : outage && whoActs({ ...outage, email: null }, reader)}
+                : outage && whoActs(n, { ...outage, email: null }, reader)}
             </Problem>
             <DialogFooter>
               {/* On a phone its place stays, or the buttons above would move under the finger. */}

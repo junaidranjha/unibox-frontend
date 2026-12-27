@@ -1,19 +1,19 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronDown,
-  ChevronUp,
   CircleCheck,
   CircleHelp,
   Clock,
   Info,
   LoaderCircle,
+  MessageCircle,
   TriangleAlert,
-  X,
-  type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertStrip, useAlertNotice } from '@/components/inbox/alert-strip';
+import { Strip } from '@/components/inbox/strip';
 import { ReconnectDialog } from '@/components/numbers/reconnect-dialog';
 import {
   DropdownMenu,
@@ -21,10 +21,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { IconButton } from '@/components/ui/icon-button';
-import { conversationsApi } from '@/lib/api/endpoints';
 import { listOf } from '@/lib/format';
+import { freeStrip } from '@/lib/free-replies';
+import { useFirstSteps } from '@/lib/hooks/use-first-steps';
 import { useFocusWhenLost } from '@/lib/hooks/use-focus-when-lost';
+import { useFreeActions, useFreeReplies } from '@/lib/hooks/use-free-replies';
+import { loadChat } from '@/lib/joined';
 import { useNumbers } from '@/lib/hooks/use-inbox-data';
 import { useMedia } from '@/lib/hooks/use-media';
 import { useCanFix, useNumberProblem, useOtherManagers, useReader } from '@/lib/hooks/use-number-problems';
@@ -37,6 +39,7 @@ import {
   isFetched,
   isQuiet,
   isShort,
+  isShutOut,
   isWorking,
   lostMeaning,
   lostShort,
@@ -48,18 +51,20 @@ import {
   testNotice,
   testWords,
   whoActs,
-  type ShortText,
   type TestState,
 } from '@/lib/number-problems';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { ONE_COLUMN, useUiStore } from '@/lib/stores/ui.store';
-import type { NumberGap, NumberOutage, WhatsAppNumber } from '@/types/api';
+import type { FreeReplies, NumberGap, NumberOutage, WhatsAppNumber } from '@/types/api';
+
+export { ShortLine } from '@/components/inbox/strip';
 
 /**
- * The strip above the inbox: a number stopped working, works again and customers may still wait, or is quiet at
- * an unusual time. Only ever one, the most urgent. The open chat says it about its own number, above the reply box.
+ * The strip above the inbox: a number stopped working, works again and customers may still wait, is quiet at
+ * an unusual time, or has few or no free replies left. Only ever one, the most urgent. The open chat says it about its own number, above the reply box.
  */
 export function NumberStrip(): JSX.Element {
+  const qc = useQueryClient();
   const numbers = useNumbers().data ?? [];
   const openId = useInboxStore((s) => s.selectedConversationId);
   const typing = useInboxStore((s) => s.isWriting);
@@ -68,9 +73,14 @@ export function NumberStrip(): JSX.Element {
   const readerOf = useReader();
   const region = useRef<HTMLDivElement>(null);
   const [fixing, setFixing] = useState<string | null>(null);
+  const notice = useAlertNotice();
+  const steps = useFirstSteps();
+  // The first steps offer the same, when they are on the screen.
+  const isOffered = steps.state === 'OPEN' && !openId && !!steps.list?.some((s) => s.id === 'alerts' && !s.isDone);
+  const alertNotice = notice === 'ask' && isOffered ? null : notice;
   const open = useQuery({
     queryKey: ['conversation', openId],
-    queryFn: () => conversationsApi.get(openId!),
+    queryFn: () => loadChat(qc, openId!),
     enabled: !!openId,
   }).data;
   const here = open?.status === 'OPEN' ? numbers.find((n) => n.id === open.whatsappNumberId) : undefined;
@@ -98,38 +108,48 @@ export function NumberStrip(): JSX.Element {
   const late = testOf('late');
   const quiet = saidThere ? undefined : numbers.find((n) => isQuiet(n, readerOf(n)) && !n.quiet!.isHidden);
   const fixed = numbers.find((n) => n.id === fixing);
-  // Notices on top move down with the page, or they would cover the buttons above the chat.
-  useEffect(() => {
-    const page = document.documentElement.style;
-    const watcher = new ResizeObserver(([entry]) => page.setProperty('--strip', `${entry!.contentRect.height}px`));
-    watcher.observe(region.current!);
-    return () => {
-      watcher.disconnect();
-      page.removeProperty('--strip');
-    };
-  }, []);
+  const { of: freeOf } = useFreeReplies();
+  // The open chat says it above the reply box, where people can still write.
+  const freeHere = open?.canReply ? here : undefined;
+  const isFreeSaid = !!freeHere && ['OUT', 'REFUSED'].includes(freeOf(freeHere)?.state ?? '');
+  const freeIn = (state: FreeReplies['state']): { number: WhatsAppNumber; free: FreeReplies } | undefined =>
+    numbers.flatMap((number) => {
+      const free = number.isActive && number.isConnected && readerOf(number).isManager ? freeOf(number) : null;
+      return free?.state === state && !free.isHidden && !(isFreeSaid && number === freeHere) ? [{ number, free }] : [];
+    })[0];
+  const refused = freeIn('REFUSED');
+  const ending = freeIn('OUT') ?? freeIn('ENDING');
 
   /** What was pressed is gone, so the keyboard goes on from here. */
   const stay = (): void => region.current?.focus();
   const stayIfLost = useFocusWhenLost(stay);
 
   // One notice at a time is enough on a phone, and none more while somebody writes there.
-  const isCrowded = phone && !!openId && saidThere;
+  const isCrowded = phone && !!openId && (saidThere || isFreeSaid);
   const test = tested ?? (back ? undefined : late);
-  const calm = isCrowded ? null : test ? (
+  const calm = isCrowded ? null : refused ? (
+    <Free key={`${refused.number.id} refused`} {...refused} onGone={stay} />
+  ) : test ? (
     <Tested key={`${test.number.test!.id} ${test.notice}`} {...test} onGone={stay} />
   ) : back ? (
     <Back key={`${back.gap!.id} ${back.gap!.result}`} number={back} gap={back.gap!} onGone={stay} />
   ) : quiet ? (
     <Quiet key={`${quiet.id} ${quiet.quiet!.since}`} number={quiet} onGone={stay} />
+  ) : ending ? (
+    <Free key={`${ending.number.id} ${ending.free.state}`} {...ending} onGone={stay} />
   ) : null;
+  // How alerts reach this person is the least urgent.
+  const aboutAlerts = !shown && !calm && !isCrowded && alertNotice;
   return (
     <div
       ref={region}
       data-notices
       tabIndex={-1}
       className="flex-none outline-none"
-      {...((shown || calm) && { role: 'region', 'aria-label': 'About your numbers' })}
+      {...((shown || calm || aboutAlerts) && {
+        role: 'region',
+        'aria-label': aboutAlerts ? 'About your alerts' : 'About your numbers',
+      })}
     >
       {shown && !(isCrowded && typing) ? (
         <Lost
@@ -140,7 +160,7 @@ export function NumberStrip(): JSX.Element {
           onGone={stay}
         />
       ) : shown ? null : (
-        calm
+        (calm ?? (aboutAlerts && <AlertStrip notice={aboutAlerts} onGone={stay} />))
       )}
       {fixed && (
         <ReconnectDialog
@@ -182,7 +202,7 @@ function Lost({
   const names = others.map((n) => readerOf(n).name);
   const text = [
     lostMeaning(number, outage, reader),
-    whoActs(outage, reader),
+    whoActs(number, outage, reader),
     number.gap && gapBesides(number.gap, reader),
     names.length > 0 && `${listOf(names, 'and')} ${names.length > 1 ? 'do' : 'does'} not work either.`,
   ];
@@ -205,7 +225,7 @@ function Lost({
           {fixLabel(number)}
         </button>
       )}
-      {!reader.isManager && outage.canAsk && (
+      {!reader.isManager && outage.canAsk && !isShutOut(number, reader) && (
         <button
           type="button"
           className="pill"
@@ -284,6 +304,29 @@ function Quiet({ number, onGone }: { number: WhatsAppNumber; onGone: () => void 
     >
       <button type="button" className="pill" onClick={() => setTesting(number.id)}>
         Check it
+      </button>
+    </Strip>
+  );
+}
+
+function Free({ number, free, onGone }: { number: WhatsAppNumber; free: FreeReplies; onGone: () => void }): JSX.Element | null {
+  const words = freeStrip(free, useReader()(number));
+  const { hide } = useFreeActions();
+  const setFreeOf = useUiStore((s) => s.setFreeOf);
+  if (!words) return null;
+  const isBad = free.state === 'REFUSED';
+  return (
+    <Strip
+      isBad={isBad}
+      icon={isBad ? TriangleAlert : MessageCircle}
+      {...words}
+      onHide={() => {
+        hide(number, free.state);
+        onGone();
+      }}
+    >
+      <button type="button" className="pill" onClick={() => setFreeOf(number.id)}>
+        See what to do
       </button>
     </Strip>
   );
@@ -383,88 +426,5 @@ function Back({ number, gap, onGone }: { number: WhatsAppNumber; gap: NumberGap;
         gotIt
       )}
     </Strip>
-  );
-}
-
-export function ShortLine({ text: [name, text] }: { text: ShortText }): JSX.Element {
-  return (
-    <span className="short">
-      {name && <span className="cut">{name}</span>}
-      <span>{text}</span>
-    </span>
-  );
-}
-
-/** In an open chat on a phone it is one line, which opens. */
-function Strip({
-  isBad,
-  isBusy,
-  icon: Icon,
-  title,
-  short,
-  text,
-  hideLabel,
-  onHide,
-  children,
-}: {
-  isBad?: boolean;
-  isBusy?: boolean;
-  icon: LucideIcon;
-  title: string;
-  short: ShortText;
-  text: string;
-  hideLabel?: string;
-  onHide?: () => void;
-  children: React.ReactNode;
-}): JSX.Element {
-  const isPhone = useMedia(ONE_COLUMN);
-  const isChatOpen = useInboxStore((s) => !!s.selectedConversationId);
-  const isFolded = isPhone && isChatOpen;
-  const [isOpen, setOpen] = useState(false);
-  useEffect(() => {
-    if (!isFolded) setOpen(false);
-  }, [isFolded]);
-  const strip = useRef<HTMLDivElement>(null);
-  // It can go by itself, with the keyboard on one of its buttons.
-  useLayoutEffect(() => {
-    const { current } = strip;
-    const notices = current?.closest<HTMLElement>('[data-notices]');
-    return () => {
-      if (current?.contains(document.activeElement)) notices?.focus();
-    };
-  }, []);
-  const icon = <Icon className={isBusy ? 'motion-safe:animate-spin' : undefined} aria-hidden="true" />;
-  const bad = isBad ? '' : undefined;
-  return (
-    <div ref={strip} role={isBad ? 'alert' : 'status'}>
-      {isFolded && (
-        <button
-          type="button"
-          className="strip-line"
-          data-bad={bad}
-          aria-expanded={isOpen}
-          onMouseDown={(e) => e.preventDefault()} // the cursor stays in the reply box
-          onClick={() => setOpen(!isOpen)}
-        >
-          {icon}
-          <ShortLine text={short} />
-          {isOpen ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
-        </button>
-      )}
-      {(!isFolded || isOpen) && (
-        <div className="strip" data-bad={bad} data-opened={isFolded ? '' : undefined}>
-          {icon}
-          <p>
-            <b>{title}</b> {text}
-          </p>
-          <div className="strip-buttons">{children}</div>
-          {onHide && (
-            <IconButton label={hideLabel!} onClick={onHide}>
-              <X className="h-4 w-4" />
-            </IconButton>
-          )}
-        </div>
-      )}
-    </div>
   );
 }

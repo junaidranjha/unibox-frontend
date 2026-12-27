@@ -4,10 +4,12 @@ import { Inbox, LogOut, Moon, PanelLeft, Phone, Settings, Sun, TriangleAlert, Us
 import { useTheme } from 'next-themes';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { IconButton } from '@/components/ui/icon-button';
-import { colorOf, LogoMark, NumberName, SimMark } from '@/components/ui/number-mark';
+import { LogoLine } from '@/components/ui/logo';
+import { colorOf, NumberName, SimMark } from '@/components/ui/number-mark';
 import { PersonAvatar } from '@/components/ui/person-avatar';
 import { authApi } from '@/lib/api/endpoints';
 import { tokenStore } from '@/lib/api/tokens';
@@ -21,7 +23,6 @@ import { useInboxStore } from '@/lib/stores/inbox.store';
 import { SIDEBAR_OVERLAY, useUiStore } from '@/lib/stores/ui.store';
 import { cn, formatPhone } from '@/lib/utils';
 import type { WhatsAppNumber } from '@/types/api';
-import { APP_NAME } from '@/lib/brand';
 
 const nav = [
   { href: '/inbox', label: 'Inbox', icon: Inbox },
@@ -47,7 +48,10 @@ export function Sidebar(): JSX.Element | null {
     return () => narrow.removeEventListener('change', fit);
   }, [fitWindow]);
 
+  const [isAsking, setAsking] = useState(false);
+
   function logout(): void {
+    setAsking(false);
     const tokens = tokenStore.get();
     // End the session here first. The server drops this user's sockets on logout, and a socket
     // that still had a session would try to refresh and reconnect.
@@ -57,15 +61,17 @@ export function Sidebar(): JSX.Element | null {
     router.replace('/login');
   }
 
-  if (!open) return null;
+  // Not inside the sidebar, which can close by itself.
+  const question = isAsking && <NotAllSent onDone={logout} onStay={() => setAsking(false)} />;
+  if (!open) return question || null;
   const dark = resolvedTheme === 'dark';
 
   return (
     <>
       <aside className="sidebar" aria-label="Main">
         <div className="toolbar">
-          <div className="flex flex-1 items-center gap-2 pl-1.5 text-sm font-bold">
-            <LogoMark /> {APP_NAME}
+          <div className="flex-1 pl-1.5">
+            <LogoLine />
           </div>
           <IconButton label="Hide sidebar" onClick={() => toggle('sidebar')}>
             <PanelLeft className="h-4 w-4" />
@@ -115,13 +121,62 @@ export function Sidebar(): JSX.Element | null {
           >
             {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </IconButton>
-          <IconButton label="Sign out" onClick={logout}>
+          <IconButton label="Sign out" onClick={() => (useInboxStore.getState().outbox.length > 0 ? setAsking(true) : logout())}>
             <LogOut className="h-4 w-4" />
           </IconButton>
         </div>
       </aside>
       <div className="scrim" onClick={() => closeOverlay('sidebar')} />
+      {question}
     </>
+  );
+}
+
+/**
+ * Signing out would lose what the server does not have. Goes on by itself once all is sent, and stays when something
+ * was not.
+ */
+function NotAllSent({ onDone, onStay }: { onDone: () => void; onStay: () => void }): JSX.Element {
+  const outbox = useInboxStore((s) => s.outbox);
+  const lost = outbox.filter((m) => m.error);
+  const failed = lost.length;
+  const waiting = outbox.length - failed;
+  const [failedBefore] = useState(failed);
+  const next = useRef({ onDone, onStay });
+  useEffect(() => {
+    next.current = { onDone, onStay };
+  });
+  useEffect(() => {
+    if (failed > failedBefore) next.current.onStay();
+    else if (waiting + failed === 0) next.current.onDone();
+  }, [waiting, failed, failedBefore]);
+  const isOne = outbox.length === 1;
+  const hasFile = lost.some((m) => m.file);
+  const [title, description] =
+    failed === 0
+      ? [
+          isOne ? 'A message is still being sent' : `${waiting} messages are still being sent`,
+          `We sign you out as soon as ${isOne ? 'it has' : 'they have'} left. If you sign out now, ${isOne ? 'it' : 'they'} may be lost.`,
+        ]
+      : waiting === 0
+        ? [
+            isOne ? 'A message was not sent' : `${failed} messages were not sent`,
+            `If you sign out, ${hasFile ? (isOne ? 'it is' : 'they are') : isOne ? 'its text is' : 'their text is'} lost.`,
+          ]
+        : [
+            'Not all messages are sent',
+            `${waiting} ${waiting > 1 ? 'are' : 'is'} still being sent, and ${failed} ${failed > 1 ? 'were' : 'was'} not sent. If you sign out now, what was not sent is lost, and the rest may be too.`,
+          ];
+  return (
+    <ConfirmDialog
+      title={title}
+      description={description}
+      action={waiting > 0 ? 'Sign out now' : 'Sign out'}
+      cancel="Stay signed in"
+      pending={false}
+      onConfirm={onDone}
+      onClose={onStay}
+    />
   );
 }
 

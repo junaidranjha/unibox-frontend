@@ -17,6 +17,7 @@ export function ConfirmDialog({
   description,
   warning,
   action,
+  cancel = 'Cancel',
   harmless,
   pending,
   returnFocus,
@@ -28,6 +29,7 @@ export function ConfirmDialog({
   /** Something that will be lost. */
   warning?: string | false;
   action: string;
+  cancel?: string;
   /** The point is not to delete or switch off something, so the button need not be red. */
   harmless?: boolean;
   pending: boolean;
@@ -53,7 +55,7 @@ export function ConfirmDialog({
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onClose}>
-            Cancel
+            {cancel}
           </Button>
           <Button
             variant={harmless ? 'default' : 'destructive'}

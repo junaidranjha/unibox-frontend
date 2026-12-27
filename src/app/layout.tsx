@@ -4,6 +4,7 @@ import { Providers } from './providers';
 import './globals.css';
 import '@/styles/app.css';
 import '@/styles/approved.css';
+import '@/styles/new-chat.css';
 import '@/styles/utilities.css';
 import { APP_NAME } from '@/lib/brand';
 

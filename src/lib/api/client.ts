@@ -117,9 +117,24 @@ export async function getFreshAccessToken(rejected: string | null): Promise<stri
   return refreshOnce(tokens.accessToken);
 }
 
+/**
+ * Whether whoever asked has signed out since, here or in another tab, or somebody else has signed in. An expired
+ * session is not that: the same person goes on. Nor is a deleted account, where the answer says what was deleted.
+ */
+function isSomebodyElses(config: InternalAxiosRequestConfig | undefined): boolean {
+  const used = String(config?.headers.Authorization ?? '').replace(/^Bearer /, '');
+  if (!used) return false;
+  const { user, ended } = useAuthStore.getState();
+  if (user) return !isSameSession(used, tokenStore.get()?.accessToken ?? '');
+  return ended === 'signed-out' || ended === null;
+}
+/** What follows an answer ("Resolved Mia Novak") is not for the next person. So nothing may wait for it: see Providers. */
+const unanswered = (): Promise<never> => new Promise(() => undefined);
+
 api.interceptors.response.use(
-  (r) => r,
+  (r) => (isSomebodyElses(r.config) ? unanswered() : r),
   async (error: AxiosError) => {
+    if (isSomebodyElses(error.config)) return unanswered();
     const original = error.config as RetriableRequestConfig | undefined;
     const status = error.response?.status;
 

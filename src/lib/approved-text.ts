@@ -26,6 +26,19 @@ export const blanksOf = (text: string): string[] => [
 export const piecesOf = (text: string): Array<{ text: string; blank?: string }> =>
   text.split(PIECES).map((piece, i) => (i % 2 ? { text: piece, blank: piece.slice(1, -1).trim() } : { text: piece }));
 
+/** The text that the customer gets. The server compares it with its own, so spaces have to be the same. */
+export const filledText = (text: string, values: Record<string, string>): string =>
+  text.replace(BLANK, (_, name: string) => values[name.trim()] ?? '');
+export const cleanValue = (value: string): string => value.replace(/[\s\0]+/g, ' ').trim();
+
+/** The server takes no more in one blank. */
+const LONGEST_VALUE = 200;
+/** Said while it is too long. Nothing is cut off, because a part of a sentence can say the opposite. */
+export function tooLong(blank: string, value: string | undefined): string | null {
+  const over = cleanValue(value ?? '').length - LONGEST_VALUE;
+  return over > 0 ? `${LONGEST_VALUE} characters at most for “${blank}”: ${over} too many.` : null;
+}
+
 /** Meta takes two texts for the same when only the names of their blanks differ. */
 export const sameWords = (a: string, b: string): boolean => words(a) === words(b);
 const words = (text: string): string => text.replace(BLANK, '#').replace(/\s+/g, ' ').trim().toLowerCase();

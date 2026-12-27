@@ -4,9 +4,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
-import { contactName } from '@/lib/format';
+import { doubtWords } from '@/lib/approved';
+import { contactName, firstName } from '@/lib/format';
+import { hasPhone } from '@/lib/number-problems';
 import { useInboxStore } from '@/lib/stores/inbox.store';
-import type { Conversation } from '@/types/api';
+import type { Conversation, WhatsAppNumber } from '@/types/api';
 
 /** A message must not get lost unnoticed because its writer moved on to another chat or page. */
 export function useSendGuard(): void {
@@ -17,13 +19,16 @@ export function useSendGuard(): void {
     () =>
       useInboxStore.subscribe(({ failure, selectedConversationId, setSelected }, before) => {
         if (!failure || failure === before.failure) return;
-        const { key, conversationId, unconfirmed, reason } = failure;
+        const { key, conversationId, unconfirmed, isApproved, reason } = failure;
         if (selectedConversationId === conversationId && window.location.pathname.startsWith('/inbox')) return;
         const chat = qc.getQueryData<Conversation>(['conversation', conversationId]);
+        const number = qc.getQueryData<WhatsAppNumber[]>(['whatsapp-numbers'])?.find((n) => n.id === chat?.whatsappNumberId);
         const message = `Your message${chat ? ` to ${contactName(chat.contact)}` : ''}`;
         toast.error(unconfirmed ? `${message} may not have arrived` : `${message} was not sent`, {
           id: key,
-          description: reason,
+          description: unconfirmed
+            ? doubtWords(reason, { who: chat ? firstName(contactName(chat.contact)) : 'the customer', isApproved: !!isApproved, onPhone: !!number && hasPhone(number) })
+            : reason,
           duration: 15_000,
           action: {
             label: 'Open chat',

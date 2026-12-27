@@ -1,10 +1,14 @@
 'use client';
 
+import { AlarmClock, Clock } from 'lucide-react';
 import { memo } from 'react';
 import { colorOf, NumberTag } from '@/components/ui/number-mark';
 import { PersonAvatar } from '@/components/ui/person-avatar';
+import { idName } from '@/lib/hidden-number';
 import { contactName, firstName, listTime, previewLine, waitTime } from '@/lib/format';
+import { useHasApproved } from '@/lib/hooks/use-approved';
 import { laterHint, leftShort, timeLeft } from '@/lib/reply-time';
+import { isBack, toCome, whenShort, whenText } from '@/lib/reminder';
 import { looksUnread, markWords } from '@/lib/unread';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import type { Conversation, WhatsAppNumber } from '@/types/api';
@@ -38,6 +42,7 @@ export const ConversationRow = memo(function ConversationRow({
   const left = waiting ? timeLeft(c, now) : null;
   // Like WhatsApp: a reply that was started but not sent shows in the list.
   const draft = useInboxStore((s) => (open ? undefined : s.drafts[c.id]));
+  const approved = useInboxStore((s) => (open ? undefined : s.approvedForms[c.id]?.name));
   const noteDraft = useInboxStore((s) => (open ? undefined : s.noteDrafts[c.id]));
   const file = useInboxStore((s) => (open ? undefined : s.files[c.id]));
   // A failed one matters more than one that is still on its way.
@@ -46,11 +51,15 @@ export const ConversationRow = memo(function ConversationRow({
       outbox.findLast((m) => m.conversationId === c.id && m.error) ??
       outbox.findLast((m) => m.conversationId === c.id),
   );
-  const preview = previewLine(c, viewerId, number, { outgoing, draft, noteDraft, file });
+  const hasApproved = useHasApproved(number);
+  const preview = previewLine(c, viewerId, number, { outgoing, draft, approved, noteDraft, file });
   // What was found, unless a message still has to be sent again.
   const found = !outgoing?.error && c.matchedText;
   const name = contactName(c.contact);
+  const tail = name === idName(c.contact) ? name.lastIndexOf(' ') : undefined;
   const holder = c.assignment;
+  const who = resolved ? 'Resolved' : !holder ? 'Unassigned' : holder.userId === viewerId ? 'You' : firstName(holder.userName);
+  const reminder = toCome(c);
   return (
     <button
       type="button"
@@ -65,15 +74,25 @@ export const ConversationRow = memo(function ConversationRow({
       <PersonAvatar name={name} />
       <span className="min-w-0">
         <span className="line">
-          <span className="cut font-semibold" dir="auto" title={name}>
-            {name}
+          <span className="flex min-w-0 font-semibold" title={name}>
+            <span className="cut" dir="auto">
+              {name.slice(0, tail)}
+            </span>
+            {/* What tells customers without a name apart is never cut off. */}
+            {tail && <span className="flex-none whitespace-pre">{name.slice(tail)}</span>}
           </span>
           {(waiting || c.lastMessageAt) && (
             <time
               dateTime={(left && c.canReplyUntil) || waiting || c.lastMessageAt || undefined}
               data-waiting={waiting ? '' : undefined}
-              title={left ? laterHint(number) : undefined}
+              title={left ? laterHint(number, hasApproved) : undefined}
             >
+              {left && (
+                <>
+                  <Clock aria-hidden="true" />
+                  <span className="sr-only">Time to answer: </span>
+                </>
+              )}
               {left ? `${leftShort(left)} left` : waiting ? `waiting ${waitTime(waiting, now)}` : listTime(c.lastMessageAt!, now)}
             </time>
           )}
@@ -98,18 +117,18 @@ export const ConversationRow = memo(function ConversationRow({
         </span>
         <span className="line mt-[3px] text-xs">
           <NumberTag number={number} />
-          {holder?.isNew && holder.userId === viewerId ? (
+          {isBack(c, viewerId) ? (
+            <span className="new-tag">Reminder</span>
+          ) : holder?.isNew && holder.userId === viewerId && !reminder ? (
             <span className="new-tag">New to you</span>
-          ) : (
-            <span className="soft flex-none">
-              {resolved
-                ? 'Resolved'
-                : !holder
-                  ? 'Unassigned'
-                  : holder.userId === viewerId
-                    ? 'You'
-                    : firstName(holder.userName)}
+          ) : reminder ? (
+            <span className="soft row-reminder" title={`Reminder ${whenText(reminder.at, now)}`}>
+              <AlarmClock aria-hidden="true" />
+              <span className="sr-only">Reminder </span>
+              {whenShort(reminder.at, now)}, {who}
             </span>
+          ) : (
+            <span className="soft flex-none">{who}</span>
           )}
         </span>
       </span>

@@ -6,7 +6,7 @@ import { io, type Socket } from 'socket.io-client';
 import { toast } from 'sonner';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { patchLoaded, refetchLatest } from '@/lib/api/cache';
-import { sayApprovedNews } from '@/lib/approved';
+import { approvedForKey, NEW_CHAT_OPTIONS, sayApprovedNews } from '@/lib/approved';
 import { getFreshAccessToken, refreshRole } from '@/lib/api/client';
 import {
   dropConversation,
@@ -15,7 +15,10 @@ import {
   refetchLists,
   type ConversationPages,
 } from '@/lib/api/conversations';
+import { messagesKey } from '@/lib/api/messages';
 import { contactName } from '@/lib/format';
+import { followJoined, loseJoined, showUnsent } from '@/lib/joined';
+import { hearAlert } from '@/lib/live-alerts';
 import { numberName } from '@/lib/number-name';
 import { putMessage, reportFailure } from '@/lib/outbox';
 import { useAuthStore } from '@/lib/stores/auth.store';
@@ -36,7 +39,12 @@ const SAY_LOST_AFTER_MS = 4_000;
 const TYPING_EVERY_MS = 3_000;
 const TYPING_LASTS_MS = 5_000;
 
-type MessagePayload = { conversationId: string; message: Message };
+type MessagePayload = {
+  conversationId: string;
+  message: Message;
+  /** WhatsApp refused this person's reaction after it had taken it. */
+  refusedReactionOf?: string;
+};
 type AssignedPayload = { conversation: Conversation; assignedByName: string };
 type TypingPayload = { conversationId: string; userId: string; userName: string };
 
@@ -55,10 +63,12 @@ export function signalTyping(conversationId: string): void {
 /** Events sent while we were away are never replayed, so ask for the current state instead. */
 function refetchInbox(qc: QueryClient): void {
   refetchLists(qc);
-  for (const key of ['conversation', 'messages', 'notes', 'gaps', 'whatsapp-numbers']) {
+  for (const key of ['conversation', 'messages', 'notes', 'gaps', 'events', 'whatsapp-numbers']) {
     refetchLatest(qc, [key]);
   }
   refetchLatest(qc, ['approved-messages']);
+  refetchLatest(qc, ['approved-for']);
+  refetchLatest(qc, NEW_CHAT_OPTIONS);
 }
 
 /** This user can no longer see the conversation, or never could. */
@@ -74,12 +84,17 @@ function hideConversation(qc: QueryClient, id: string): void {
 
   cancelUndo(id);
   toast.dismiss(givenToast(id));
-  if ((open || deciding) && !ownDoing) {
-    const chat = qc.getQueryData<Conversation>(['conversation', id]) ?? deciding;
+  const unsent = showUnsent(id);
+  if ((open || deciding || unsent) && !ownDoing) {
+    const chat =
+      qc.getQueryData<Conversation>(['conversation', id]) ??
+      deciding ??
+      qc.getQueriesData<ConversationPages>({ queryKey: ['conversations'] }).flatMap(([, list]) => loadedConversations(list)).find((c) => c.id === id);
     toast.message(
       chat
         ? `You can no longer see the chat with ${contactName(chat.contact)}`
         : 'That chat is no longer available to you',
+      { id: `hidden-${id}`, ...unsent },
     );
     if (deciding) useInboxStore.setState({ handOver: null, choosing: null });
   }
@@ -198,11 +213,22 @@ export function useSocket(): void {
       putMessage(qc, message);
       const writer = useInboxStore.getState().typing[conversationId];
       if (writer && writer.userId === message.sentByUserId) stopTyping(conversationId);
+      if (message.approved) refetchLatest(qc, approvedForKey(conversationId));
       refetchLists(qc);
     });
 
-    socket.on('message.updated', ({ message }: MessagePayload) => {
+    socket.on('message.updated', ({ conversationId, message, refusedReactionOf }: MessagePayload) => {
       if (message.sentByUserId === userId) reportFailure(message);
+      if (message.approved) refetchLatest(qc, approvedForKey(conversationId)); // it can have failed
+      if (refusedReactionOf === userId) {
+        // It can come late, when another chat is open.
+        const customer = qc.getQueryData<Conversation>(['conversation', conversationId])?.contact;
+        toast.error(
+          customer
+            ? `WhatsApp did not accept your reaction to ${contactName(customer)}. The chat shows what they see now.`
+            : 'WhatsApp did not accept your reaction. The chat shows what the customer sees now.',
+        );
+      }
       putMessage(qc, message);
     });
 
@@ -224,6 +250,11 @@ export function useSocket(): void {
     socket.on('conversation.created', () => refetchLists(qc));
 
     socket.on('conversation.updated', (conv: Conversation) => {
+      // It may have got the messages of another chat. An open one sees to that itself (see message-thread.tsx).
+      const known = qc.getQueryData<Conversation>(['conversation', conv.id]);
+      if (known && known.lastEventId !== conv.lastEventId) {
+        for (const queryKey of [messagesKey(conv.id), ['notes', conv.id]]) qc.removeQueries({ queryKey, type: 'inactive' });
+      }
       placeConversation(qc, conv);
       patchLoaded<Conversation>(qc, ['conversation', conv.id], () => conv);
       refetchLists(qc);
@@ -268,11 +299,19 @@ export function useSocket(): void {
 
     socket.on('approved.updated', (news: Partial<ApprovedNews>) => {
       refetchLatest(qc, ['approved-messages']);
+      refetchLatest(qc, ['approved-for']);
+      refetchLatest(qc, NEW_CHAT_OPTIONS);
       if (news.id) sayApprovedNews(news as ApprovedNews);
     });
+    socket.on('alert', hearAlert);
 
     socket.on('conversation.hidden', ({ conversationId }: { conversationId: string }) => {
       hideConversation(qc, conversationId);
+    });
+
+    socket.on('conversation.joined', ({ conversationId, into }: { conversationId: string; into: string | null }) => {
+      if (into) followJoined(qc, conversationId, into);
+      else loseJoined(qc, conversationId, userId);
     });
 
     // The person who deletes it can be signed in elsewhere too, and is told in other words.

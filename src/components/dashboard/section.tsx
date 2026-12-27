@@ -1,9 +1,9 @@
 import { cn } from '@/lib/utils';
 
-/** The scrolling area of a page that is not the inbox. */
-export const PageBody = ({ children }: { children: React.ReactNode }): JSX.Element => (
-  <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
-    <div className="mx-auto flex max-w-3xl flex-col gap-8 px-4 py-6 sm:px-6">{children}</div>
+/** The scrolling area of a page that is not the inbox. `wide` leaves room for something beside the settings. */
+export const PageBody = ({ wide, children }: { wide?: boolean; children: React.ReactNode }): JSX.Element => (
+  <div className="page-body thin-scroll min-h-0 flex-1 overflow-y-auto">
+    <div className={cn('mx-auto flex flex-col gap-8 px-4 py-6 sm:px-6', wide ? 'max-w-[1040px]' : 'max-w-3xl')}>{children}</div>
   </div>
 );
 

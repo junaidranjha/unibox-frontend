@@ -37,15 +37,21 @@ export function useReader(): (number: WhatsAppNumber) => Reader {
   const others = managers.map((m) => m.name);
   const numbers = useNumbers().data;
   const now = useNow();
+  const config = useQuery({ queryKey: ['public-config'], queryFn: configApi.get }).data;
+  const isQrOff = !!config && !config.unofficial.enabled;
   const helpers = others.length === 0 ? 'an admin' : listOf(others.length > 3 ? [...others.slice(0, 2), 'another admin'] : others, 'or');
-  return (number) => ({ name: numberName(number, numbers), isManager: isManager(user), userId: user?.id, helpers, managers, now });
+  return (number) => ({ name: numberName(number, numbers), isManager: isManager(user), userId: user?.id, helpers, managers, now, isQrOff });
 }
 
 /** Whether this person can do something about a number that does not work. */
 export function useCanFix(): (number: WhatsAppNumber) => boolean {
   const manages = isManager(useAuthStore((s) => s.user));
   const config = useQuery({ queryKey: ['public-config'], queryFn: configApi.get, enabled: manages }).data;
-  return (n) => manages && canReconnect(n) && (!n.phoneApp || isBlocked(n) || phoneAppOn(config));
+  return (n) => {
+    if (!manages || !canReconnect(n)) return false;
+    if (n.provider === 'UNOFFICIAL') return !!config?.unofficial.enabled;
+    return !n.phoneApp || isBlocked(n) || phoneAppOn(config);
+  };
 }
 
 interface Hiding {

@@ -1,0 +1,104 @@
+/* Writing to somebody new. */
+.new-chat-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 20px 20px; }
+.new-chat-body > * + * { margin-top: 18px; }
+.new-chat-body > .looking { margin-top: 10px; }
+.new-chat legend { margin-bottom: 6px; font-size: 14px; font-weight: 500; }
+.help { margin-top: 5px; font-size: 12px; color: var(--soft); text-wrap: pretty; }
+.help[data-bad] { color: var(--bad); font-weight: 500; }
+.help:empty { display: none; }
+.country { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; }
+.meant { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 8px; }
+.meant .text-button { max-width: 100%; height: auto; min-height: 28px; white-space: normal; }
+.risk { display: flex; align-items: flex-start; gap: 7px; margin-top: 8px; font-size: 13px; text-wrap: pretty; }
+.risk > svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--bad); }
+.risk > span { min-width: 0; overflow-wrap: anywhere; }
+.looking { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 12px; color: var(--soft); }
+.looking svg { width: 13px; height: 13px; }
+
+.from-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.from-card { position: relative; display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 58px; padding: 8px 12px; border-radius: 12px; background: var(--fill); }
+@media (hover: hover) { .from-card:hover { background: var(--fill-strong); } }
+.from-card input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.from-card .sim { width: 22px; height: 26.4px; }
+.from-about { flex: 1; min-width: 0; }
+.from-name { display: block; padding-right: 20px; font-size: 14px; font-weight: 600; }
+.from-what { display: flex; gap: 9px; font-size: 11px; color: var(--soft); }
+.from-what b { flex: none; font-weight: 600; color: var(--ink); }
+.from-tick { position: absolute; top: 9px; right: 10px; width: 18px; height: 18px; color: var(--n); }
+.from-card:has(input:checked) { background: var(--n-tint); box-shadow: inset 0 0 0 2px var(--n); }
+.from-card:has(input:checked) .from-what { color: var(--on-tint-soft); }
+.from-card:has(input:checked) .from-name { color: var(--n); }
+.from-card:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+.from-card:has(input:disabled) { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.from-card:has(input:disabled) .from-name { color: var(--soft); }
+.from-one { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+
+.answer { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 11px 14px; border-radius: 12px; background: var(--fill); font-size: 13px; text-wrap: pretty; }
+.answer > div { flex: 1; min-width: 0; }
+.answer b { display: block; font-weight: 600; }
+.answer .number-tag { display: inline-flex; max-width: 100%; vertical-align: -3px; }
+.answer[data-bad] { background: var(--bad-fill); }
+
+.how { display: grid; gap: 8px; }
+.how label { display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 9px 12px; border-radius: 11px; background: var(--fill); font-size: 14px; }
+@media (hover: hover) { .how label:hover { background: var(--fill-strong); } }
+.how input { flex: none; width: 15px; height: 15px; margin: 0; }
+.how b { display: block; font-weight: 500; }
+.how label > span { flex: 1; min-width: 0; }
+.how .soft { display: block; margin-top: 1px; font-size: 12px; text-wrap: pretty; }
+.new-chat-other { margin-top: 8px; }
+.pick {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 11px 0 12px; border: 1px solid hsl(var(--input)); border-radius: 8px;
+  background: var(--field); font-size: 14px; text-align: left;
+}
+.pick svg { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--soft); }
+
+.new-blanks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 10px; margin-top: 12px; }
+.gets { display: flex; flex-direction: column; margin-top: 14px; }
+.gets .bubble { max-width: 88%; margin-top: 5px; }
+.agree { display: flex; align-items: flex-start; gap: 10px; }
+.agree input { flex: none; width: 17px; height: 17px; margin: 1px 0 0; }
+.agree b { display: block; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.agree[data-bad] b { color: var(--bad); }
+.agree span span span { display: block; margin-top: 2px; font-size: 12px; color: var(--soft); text-wrap: pretty; }
+
+.new-chat-foot { flex: none; padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+.new-chat-price { margin-bottom: 10px; }
+.new-chat-price .help { margin: 0 0 4px; }
+.new-chat-foot > [role='alert']:not(.new-chat-price) { margin-bottom: 10px; }
+.new-chat-buttons { display: flex; justify-content: flex-end; gap: 8px; min-width: 0; }
+.new-chat-send { flex: 0 1 auto; min-width: 0; }
+
+.people { width: var(--radix-popover-trigger-width); max-width: none; max-height: min(300px, var(--radix-popover-content-available-height)); overflow-y: auto; }
+.people .menu-item { flex-wrap: wrap; gap: 0 10px; min-height: 30px; }
+.people .person { display: flex; flex: 1 1 220px; gap: 8px; min-width: 0; }
+.people .person .soft { flex: none; }
+.people .tags { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; font-size: 12px; }
+
+@media (max-width: 760px) {
+  .new-chat-body { padding: 6px 16px 16px; }
+  .new-chat-foot { padding: 10px 16px 14px; }
+  .new-chat-buttons > * { flex: 1 1 0; min-width: 0; }
+  .new-chat-buttons > .new-chat-send { flex-grow: 2; }
+}
+@media (max-width: 480px) {
+  .from-grid { grid-template-columns: minmax(0, 1fr); }
+  .from-card { min-height: 52px; }
+  .answer { flex-direction: column; align-items: stretch; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .pick { height: 44px; font-size: 16px; }
+  .meant .text-button { min-height: 40px; }
+  .how input { width: 20px; height: 20px; }
+  .agree { min-height: 44px; }
+  .agree input { width: 22px; height: 22px; }
+  .people .menu-item { min-height: 44px; }
+}
+/* With the keyboard open a phone has about 400 px. */
+@media (max-height: 499px) {
+  .new-chat h2 { font-size: 15px; }
+  .new-chat-body { padding-block: 4px 12px; }
+  .new-chat-foot { padding-block: 6px 8px; }
+  .new-chat-price { margin-bottom: 6px; }
+  .new-chat-price .cost-more { display: none; }
+}

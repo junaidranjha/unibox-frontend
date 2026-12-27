@@ -55,9 +55,12 @@ export interface QuietDay {
 /** What somebody chose for one number, for themselves only. */
 export interface NumberAlert {
   whatsappNumberId: string;
+  sound: boolean;
+  popup: boolean;
   /** Email them when customers wait. */
   email: boolean;
-  quiet: 'NEVER' | 'DAYS';
+  /** CLOSED: outside the working hours of the number. */
+  quiet: 'NEVER' | 'DAYS' | 'CLOSED';
   /** Counts while `quiet` is DAYS, and is kept meanwhile. */
   quietDays: QuietDay[];
 }
@@ -65,7 +68,26 @@ export interface NumberAlert {
 export interface Alerts {
   /** Minutes: 15, 30 or 60. */
   emailAfter: number;
+  /** Pop-ups may show names and messages. */
+  popupText: boolean;
   numbers: NumberAlert[];
+}
+
+/** Socket event `alert`, for this person only. */
+export interface LiveAlert {
+  kind: 'MESSAGE' | 'MENTION' | 'QUIET_OVER' | 'REMINDER';
+  sound: boolean;
+  popup: boolean;
+  whatsappNumberIds: string[];
+  /** Null after quiet hours. */
+  conversationId: string | null;
+  /** This and the words are null when they may not show. */
+  contact: Contact | null;
+  /** Who wrote the note. */
+  byName: string | null;
+  text: string | null;
+  /** After quiet hours: how many wrote and still wait. */
+  customers: number | null;
 }
 
 export interface Invite {
@@ -165,7 +187,93 @@ export interface WhatsAppNumber {
   quiet?: QuietNumber | null;
   /** Only in the list of numbers. */
   test?: NumberTest | null;
+  /** Only in the list of numbers. Null: nobody ever set any. Missing from a backend from before they existed. */
+  hours?: NumberHours | null;
+  /** For a number linked with a QR code: somebody accepted that WhatsApp may block it. Missing from a backend from before we asked. */
+  qrRiskAccepted?: boolean;
 }
+
+/** What a new person has done already. Null state: joined before there were first steps. */
+export interface MyFirstSteps {
+  state: 'OPEN' | 'HIDDEN' | 'DONE' | null;
+  /** Only while they are open or hidden. */
+  steps: {
+    hasReplied: boolean;
+    /** They changed how they are told about messages. */
+    hasChosenAlerts: boolean;
+    /** Everybody else in the workspace. */
+    others: number;
+    /** Their name, if it is only one. */
+    otherName: string | null;
+    /** Invites that somebody can still accept. */
+    invited: number;
+    worksAlone: boolean;
+    /** Null for agents, and while there are no approved messages in this app. */
+    approved: 'NONE' | 'SENT' | 'READY' | 'REFUSED' | null;
+  } | null;
+}
+
+/** The 1,000 replies a month that Meta gives each official number. A number that is not in the list has no such limit. */
+export interface FreeReplies {
+  numberId: string;
+  /** OUT: used up, and nobody knows whether Meta can charge. REFUSED: Meta did not deliver a reply. PAID: Meta charges now. */
+  state: 'FINE' | 'LOW' | 'ENDING' | 'OUT' | 'REFUSED' | 'PAID' | 'UNKNOWN';
+  used: number;
+  /** On the clock of the account at Meta, like "2026-12". */
+  month: string;
+  /** When they start again. */
+  endsAt: string;
+  /** Not counted before that, so there may be fewer left. */
+  countedFrom: string | null;
+  hasPayment: boolean;
+  /** This person closed the notice about it. */
+  isHidden: boolean;
+  /** Somebody asked the owners and admins, in the last hour. */
+  askedAt: string | null;
+  askedById: string | null;
+  askedByName: string | null;
+}
+
+/** One weekday. Times are "HH:MM" on the number's own clock; one that is not after the time before it is on the next day. */
+export interface OpenDay {
+  /** 0 is Sunday. */
+  day: number;
+  open: boolean;
+  from: string;
+  to: string;
+  /** Open again after a break. */
+  from2: string | null;
+  to2: string | null;
+}
+
+/** First and last day, like "2026-12-25". */
+export interface DaysOff {
+  name: string;
+  from: string;
+  to: string;
+}
+
+/** When customers can expect an answer, and what we send by ourselves. */
+export interface NumberHours {
+  /** Off: the number counts as always open. */
+  isOn: boolean;
+  timeZone: string;
+  /** All seven days. */
+  week: OpenDay[];
+  daysOff: DaysOff[];
+  welcome: AutoMessage;
+  away: AutoMessage;
+  /** Saving over another version than the one that was read is refused. 0: there were none yet. */
+  version: number;
+}
+
+export interface AutoMessage {
+  isOn: boolean;
+  text: string;
+}
+
+/** What nobody typed. PHONE is a guess: the WhatsApp Business app answered within seconds. */
+export type Automatic = 'WELCOME' | 'AWAY' | 'PHONE';
 
 /**
  * ACCESS: Meta does not accept the access token, so nobody can send, but messages still arrive. BLOCKED:
@@ -285,6 +393,19 @@ export interface Contact {
   phoneBookName?: string | null;
   /** Chosen by the customer. */
   profileName?: string | null;
+  /** Chosen by the customer in WhatsApp, without the @. A backend from before leaves it out, like the next ones. */
+  username?: string | null;
+  /** For a customer who hides their phone number. Then `waId` is empty. */
+  hidden?: {
+    /** The end of WhatsApp's id, for a customer without any name. */
+    tail: string;
+    /** When somebody asked for the number. */
+    askedAt?: string | null;
+    /** Sharing it changes nothing now: this chat waits to be joined with their other one. */
+    waits?: boolean;
+  } | null;
+  /** They hid it, somebody asked for it, and we have it now. */
+  numberShared?: boolean;
 }
 
 export interface ConversationAssignmentInfo {
@@ -313,6 +434,7 @@ export interface LastMessage {
   unconfirmed: boolean;
   sentByUserId?: string | null;
   senderName?: string | null;
+  automatic?: Automatic | null;
 }
 
 export interface LastNote {
@@ -329,6 +451,8 @@ export interface Conversation {
   lastMessageAt?: string | null;
   lastMessagePreview?: string | null;
   lastMessage?: LastMessage | null;
+  /** Changes when something new happened to the chat, see ChatEvent. */
+  lastEventId?: string | null;
   /** Only present when it is newer than the last message. */
   lastNote?: LastNote | null;
   unreadCount: number;
@@ -358,11 +482,23 @@ export interface Conversation {
   matchedText?: string;
   contact: Contact;
   assignment?: ConversationAssignmentInfo | null;
+  reminder?: Reminder | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export type ConversationScope = 'all' | 'needs-reply' | 'mine' | 'unassigned';
+/** Whoever has the chat asked to come back to it. */
+export interface Reminder {
+  userId: string;
+  userName: string;
+  at: string;
+  setAt: string;
+  /** Its time came, and they have not opened the chat since. */
+  returnedAt?: string | null;
+}
+
+/** `reminders`: chats that come back later. The other lists and counts leave those out. */
+export type ConversationScope = 'all' | 'needs-reply' | 'mine' | 'unassigned' | 'reminders';
 
 export interface ConversationCounts {
   /** Unread chats by number id. */
@@ -375,6 +511,35 @@ export interface ConversationCounts {
   attention: number;
   /** Chats with a team note that mentions you and that you have not opened since. */
   mentions: string[];
+  /** Chats with a reminder that is still to come, by number id. */
+  remindersByNumber: Record<string, number>;
+}
+
+/** Something that happened to a chat besides messages. A newer backend can have more kinds. */
+export interface ChatEvent {
+  id: string;
+  /** REMINDER_DUE: its time came. REMINDER_EARLY: the customer wrote before. REMINDER_REMOVED: somebody else removed it. */
+  kind:
+    | 'NUMBER_HIDDEN'
+    | 'NUMBER_CHANGED'
+    | 'SECOND_CHAT'
+    | 'JOIN_LATER'
+    | 'JOINED'
+    | 'REMINDER_DUE'
+    | 'REMINDER_EARLY'
+    | 'REMINDER_REMOVED'
+    | (string & {});
+  at: string;
+  /** Only about a reminder. */
+  reminder?: {
+    /** Who had set it, and when. Null when their account is gone. */
+    userId: string | null;
+    userName: string | null;
+    askedAt: string | null;
+    /** Who removed it. */
+    byUserId: string | null;
+    byUserName: string | null;
+  };
 }
 
 /** A team note. Customers never see these. */
@@ -419,6 +584,31 @@ export interface SharedContact {
   origin?: 'contact_request' | 'other' | null;
 }
 
+/** A message that another one answers. */
+export interface QuotedMessage {
+  id: string;
+  direction: MessageDirection;
+  type: string;
+  text?: string | null;
+  label?: string | null;
+  mediaUrl?: string | null;
+  sentByUserId?: string | null;
+  senderName?: string | null;
+  automatic?: Automatic | null;
+  createdAt: string;
+}
+
+/** The message is null when it was deleted, or never reached us. */
+export interface Quote {
+  message: QuotedMessage | null;
+}
+
+export interface ReactionBy {
+  /** Null when their account was deleted. */
+  userId: string | null;
+  name: string | null;
+}
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -434,8 +624,18 @@ export interface Message {
   contacts?: SharedContact[];
   /** The emoji the customer put under this message. */
   customerReaction?: string | null;
-  /** The emoji this number put under it, on the phone. */
+  /** The emoji this number put under it, from here or on the phone. */
   ownReaction?: string | null;
+  /** Who did. Null when it was on the phone. A backend from before leaves it out, like the next one. */
+  ownReactionBy?: ReactionBy | null;
+  /** The message this one answers. */
+  quote?: Quote | null;
+  /** Ours, with WhatsApp's button that shares the customer's phone number. */
+  asksForNumber?: boolean;
+  /** Ours, from the approved messages. */
+  approved?: SentApproved;
+  /** Only in the answer to sending: how many messages after the quoted one nobody has answered. */
+  stillWaiting?: number;
   mediaUrl?: string | null;
   fileName?: string | null;
   status: MessageStatus;
@@ -450,6 +650,7 @@ export interface Message {
   sentByUserId?: string | null;
   /** Null when it was sent outside ingeniousTrio, for example from the phone. */
   senderName?: string | null;
+  automatic?: Automatic | null;
   /** When its writer last changed the text in WhatsApp. */
   editedAt?: string | null;
   createdAt: string;
@@ -519,9 +720,101 @@ export interface ApprovedMessages {
     messages: ApprovedMessage[];
     /** Meta could not be asked for two days: since when. */
     unknownSince: string | null;
+    /** Meta says that messages were sent as the wrong, cheaper kind. Only for owners and admins, like the limit. */
+    warning: { kind: 'WARNED' | 'LIMITED' | 'SUSPENDED'; at: string; until: string | null } | null;
+    /** People that all numbers of the Meta business may write to first in 24 hours. `used` is the least it can be. */
+    limit: { perDay: number; used: number } | null;
   }>;
   /** The names of owners and admins, who can change them. */
   managers: string[];
+}
+
+/** An approved message, as it was sent. */
+export interface SentApproved {
+  id: string;
+  /** What was put into each blank, by its name. */
+  values: Record<string, string>;
+  /** What the person who sent it was told. */
+  isAdvertising: boolean;
+}
+
+/** One that can be sent to a customer. */
+export interface UsableMessage extends Pick<ApprovedMessage, 'id' | 'name' | 'text' | 'examples' | 'purpose' | 'isAdvertising'> {
+  /** It becomes advertising soon. */
+  turns: boolean;
+  /** When it does, or when Meta stops taking it. */
+  changesAt: string | null;
+  /** Why this customer cannot get it: no advertising in the United States, or some was held back today. */
+  block: 'US' | 'TOO_SOON' | null;
+}
+
+/** What can be sent in one chat once the 24 hours are over. */
+export interface ApprovedForChat {
+  messages: UsableMessage[];
+  /** The names of those that WhatsApp is reading. */
+  waiting: string[];
+  /** How many count as advertising and wait for an owner or admin to allow that. An older server does not say. */
+  undecided?: number;
+  /** They never wrote here, so whoever writes first says that they agreed. Once, for this number. */
+  needsPermission?: boolean;
+  /** This number has some, ready or not. */
+  hasAny: boolean;
+  /** WhatsApp's limit for writing first is reached for today. */
+  limitReached: boolean;
+  /** This person was told what approved messages are. */
+  isKnown: boolean;
+  /** An approved message of the last 24 hours that the customer has not answered. */
+  sentAt: string | null;
+  /** Which one, to be named when the next one is sent. */
+  sentId: string | null;
+}
+
+/** An approved message for somebody new, or why it cannot be sent yet. */
+export interface FirstChoice extends Pick<ApprovedMessage, 'id' | 'name' | 'purpose' | 'state' | 'isAdvertising' | 'examples' | 'pausedUntil'> {
+  /** Empty until it can be sent. */
+  text: string;
+  turns: boolean;
+  changesAt: string | null;
+}
+
+export interface NewChatOptions {
+  /** This person was told what approved messages are. */
+  isKnown: boolean;
+  /** The official numbers that this person works on. */
+  numbers: { whatsappNumberId: string; /** WhatsApp lets nobody write to somebody new from it today. */ limitReached: boolean; messages: FirstChoice[] }[];
+}
+
+export interface OtherChat {
+  conversationId: string;
+  whatsappNumberId: string;
+}
+
+/** Somebody from the chats that this person can see. */
+export interface KnownPerson {
+  contact: Contact;
+  chats: OtherChat[];
+}
+
+/** Whether there is a chat with somebody already. About chats of others it says only that there is one. */
+export interface LookUp {
+  /** TEAMMATE: one on this number that this person cannot see. HIDDEN: this number cannot reach them. OWN: a number of this workspace. */
+  kind: 'NEW' | 'OPEN' | 'TEAMMATE' | 'HIDDEN' | 'OWN';
+  /** Theirs that this person can open, the newest first. */
+  chats: OtherChat[];
+  /** With NEW: a teammate has one on another number. */
+  isElsewhere: boolean;
+  ownNumberId: string | null;
+  contact: Contact | null;
+  isInUnitedStates: boolean;
+}
+
+/** Who last said that this customer agreed to be written to. */
+export interface Permission {
+  at: string;
+  userId: string | null;
+  name: string | null;
+  /** The number it was said for. Null when that was removed. */
+  whatsappNumberId: string | null;
 }
 
 /** With the live event `approved.updated`, for owners and admins: what became of one message. */

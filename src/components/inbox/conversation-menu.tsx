@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { Ellipsis } from 'lucide-react';
+import { useRef } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,8 +18,11 @@ import { useMedia } from '@/lib/hooks/use-media';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { ONE_COLUMN, useUiStore } from '@/lib/stores/ui.store';
+import { staysListed, toCome, whenText } from '@/lib/reminder';
 import { isColleaguesMark, looksUnread, markWords } from '@/lib/unread';
 import type { Conversation, Member, SessionUser } from '@/types/api';
+import { rowBeside, rowToFocus } from './hand-over-dialog';
+import { WithReminder } from './reminder-menu';
 
 export const isManager = (user: SessionUser | null): boolean =>
   user?.role === 'OWNER' || user?.role === 'ADMIN';
@@ -174,16 +178,23 @@ function UnreadItem({ conversation }: { conversation: Conversation }): JSX.Eleme
 export function OpenChatMenu({ conversation }: { conversation: Conversation }): JSX.Element {
   const isPhone = useMedia(ONE_COLUMN);
   const toggle = useUiStore((s) => s.toggle);
+  const reminder = toCome(conversation);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton label="More" data-toggles={isPhone ? 'details' : undefined}>
+        <IconButton
+          label={reminder ? `More. Reminder ${whenText(reminder.at, Date.now())}` : 'More'}
+          data-toggles={isPhone ? 'details' : undefined}
+        >
           <Ellipsis className="h-4 w-4" />
+          {reminder && <span className="set-dot" />}
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <UnreadItem conversation={conversation} />
-        {isPhone && <DropdownMenuItem onSelect={() => toggle('details')}>Customer details</DropdownMenuItem>}
+        <WithReminder conversation={conversation}>
+          <UnreadItem conversation={conversation} />
+          {isPhone && <DropdownMenuItem onSelect={() => toggle('details')}>Customer details</DropdownMenuItem>}
+        </WithReminder>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -200,7 +211,12 @@ export function ConversationMenu({
   onClose: () => void;
 }): JSX.Element {
   const { setStatus } = useConversationActions();
+  const { scope, search } = useInboxStore();
   const resolved = conversation.status === 'RESOLVED';
+  // The row next to it, when this one leaves the list.
+  const next = useRef<HTMLElement>(undefined);
+  const leaveIf = (leaves: boolean) => () => (next.current = leaves ? rowBeside(conversation.id) : undefined);
+  const isLater = scope === 'reminders';
   return (
     <DropdownMenu open onOpenChange={(open) => !open && onClose()}>
       <DropdownMenuTrigger asChild>
@@ -211,17 +227,21 @@ export function ConversationMenu({
         sideOffset={0}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          document
-            .querySelector<HTMLElement>(`[data-conversation="${CSS.escape(conversation.id)}"]`)
-            ?.focus();
+          (next.current ?? rowToFocus(conversation.id))?.focus();
         }}
       >
-        <UnreadItem conversation={conversation} />
-        <DropdownMenuItem onSelect={() => setStatus(conversation, resolved ? 'OPEN' : 'RESOLVED')}>
-          {resolved ? 'Reopen chat' : 'Resolve chat'}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <AssigneeItems conversation={conversation} verbose />
+        <WithReminder
+          conversation={conversation}
+          onSet={leaveIf(!isLater && !search && !staysListed(conversation))}
+          onRemove={leaveIf(isLater)}
+        >
+          <UnreadItem conversation={conversation} />
+          <DropdownMenuItem onSelect={() => setStatus(conversation, resolved ? 'OPEN' : 'RESOLVED')}>
+            {resolved ? 'Reopen chat' : 'Resolve chat'}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <AssigneeItems conversation={conversation} verbose />
+        </WithReminder>
       </DropdownMenuContent>
     </DropdownMenu>
   );

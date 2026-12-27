@@ -3,10 +3,9 @@
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
+import { TimeSelect } from '@/components/ui/time-select';
 import { areAlike, dayAfter, DAYS, inOrder, shortDay, WEEK, withDay } from '@/lib/alerts';
 import type { QuietDay } from '@/types/api';
-
-const HALF_HOURS = Array.from({ length: 48 }, (_, i) => `${String(i >> 1).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 
 interface Props {
   days: QuietDay[];
@@ -115,17 +114,5 @@ function DayLine({ day: saved, goesOn, onChange }: { day: QuietDay; goesOn: bool
         </span>
       )}
     </div>
-  );
-}
-
-/** Half hours, written as everywhere here. The browser's own field follows the language of the computer. */
-function TimeSelect({ label, value, isWrong, onChange }: { label: string; value: string; isWrong?: boolean; onChange: (time: string) => void }): JSX.Element {
-  const times = HALF_HOURS.includes(value) ? HALF_HOURS : [...HALF_HOURS, value].sort();
-  return (
-    <Select aria-label={label} aria-invalid={isWrong || undefined} className="digits w-[92px]" value={value} onChange={(e) => onChange(e.target.value)}>
-      {times.map((t) => (
-        <option key={t}>{t}</option>
-      ))}
-    </Select>
   );
 }

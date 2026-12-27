@@ -3,10 +3,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
 import { useEffect, useState } from 'react';
-import { Toaster } from 'sonner';
+import { Notices } from '@/components/ui/notices';
 import { USER_STORAGE_KEY } from '@/lib/api/tokens';
 import { useAuthStore } from '@/lib/stores/auth.store';
-import { resumeOutbox } from '@/lib/outbox';
+import { forgetQueues, resumeOutbox } from '@/lib/outbox';
 import { useInboxStore } from '@/lib/stores/inbox.store';
 import { forgetWork, keepWork, restoreWork } from '@/lib/stores/unsent-work';
 import { clearToasts } from '@/lib/undo';
@@ -33,12 +33,15 @@ export function Providers({ children }: { children: React.ReactNode }): JSX.Elem
     const signedIn = useAuthStore.getState().user;
     if (signedIn) stopKeeping = keepWork(ownerOf(signedIn));
 
-    const stop = useAuthStore.subscribe(({ user, ended }, { user: prev }) => {
+    const stop = useAuthStore.subscribe(({ user, ended }, { user: prev, hydrated }) => {
       if (user?.id === prev?.id && user?.organizationId === prev?.organizationId) return;
       stopKeeping?.();
       stopKeeping = undefined;
-      client.clear();
+      // At the start of the page nobody has been here yet, and clearing would drop what an open page is asking for.
+      // Between two people it must happen, also at the second sign-in: a late answer can arrive in between.
+      if (hydrated) client.clear();
       clearToasts();
+      forgetQueues();
       useInboxStore.getState().reset();
       // After an expired session the same person can go on where they were; restoreWork checks who it is.
       if (prev && ended !== 'expired') forgetWork();
@@ -68,20 +71,7 @@ export function Providers({ children }: { children: React.ReactNode }): JSX.Elem
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
       <QueryClientProvider client={client}>
         {children}
-        <Toaster
-          position="top-right"
-          mobileOffset={{ top: 'calc(62px + var(--strip, 0px))', right: 14, left: 14 }}
-          toastOptions={{
-            style: {
-              background: 'var(--menu-solid)',
-              color: 'var(--ink)',
-              border: 0,
-              borderRadius: 12,
-              boxShadow: 'var(--float)',
-              fontFamily: 'inherit',
-            },
-          }}
-        />
+        <Notices />
       </QueryClientProvider>
     </ThemeProvider>
   );

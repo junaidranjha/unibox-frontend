@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, TriangleAlert } from 'lucide-react';
+import { Loader2, Shield, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -15,13 +15,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  startOnTitle,
 } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Problem } from '@/components/ui/problem';
 import { numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { phoneWithCountry, required } from '@/lib/forms';
-import { useFocusOnMount } from '@/lib/hooks/use-focus-on-mount';
+import { useStepFocus } from '@/lib/hooks/use-step-focus';
 import { useNumberName, useNumbers } from '@/lib/hooks/use-inbox-data';
 import { numberName } from '@/lib/number-name';
 import { phoneWith } from '@/lib/phone-app';
@@ -35,59 +36,139 @@ const schema = z.object({
 type FormValues = z.infer<typeof schema>;
 
 interface Props {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
   /** Link this number again. Without it, the dialog adds a new number. */
   number?: WhatsAppNumber;
+  /** Goes to the way that WhatsApp allows, where there is one. */
+  onSafer?: () => void;
 }
 
-/** Link a phone by scanning a code in WhatsApp > Linked devices. */
-export function ConnectUnofficialDialog({ open, onOpenChange, number }: Props): JSX.Element {
+/**
+ * Link a phone by scanning a code in WhatsApp > Linked devices. WhatsApp does not allow it, so nobody sees a
+ * code before they accepted that the number may be blocked. The server checks it too, once for each number.
+ */
+export function ConnectUnofficialDialog({ number, onSafer, onClose }: Props): JSX.Element {
   const [added, setAdded] = useState<WhatsAppNumber | null>(null);
+  const [isAccepted, setAccepted] = useState(false);
+  const [isReading, setReading] = useState(true);
   const numbers = useNumbers().data;
   const linking = number ?? added;
-  const title = useFocusOnMount<HTMLHeadingElement>(!!added);
-
-  const close = (): void => {
-    setAdded(null);
-    onOpenChange(false);
-  };
+  const isAsked = isReading && !added && number?.qrRiskAccepted !== true;
+  const title = useStepFocus(`${isAsked} ${!!added}`);
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogContent className="max-w-md">
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent onOpenAutoFocus={isAsked ? startOnTitle : undefined}>
         <DialogHeader>
           <DialogTitle ref={title} tabIndex={-1} className="outline-none">
-            {number ? `Connect ${numberName(number, numbers)}` : 'Connect with a QR code'}
+            {isAsked ? 'Read this before you scan a code' : number ? `Connect ${numberName(number, numbers)}` : 'Connect with a QR code'}
           </DialogTitle>
           <DialogDescription>
-            {number
+            {isAsked
+              ? 'WhatsApp does not allow connecting other programs this way. Some people lose their number.'
+              : number
               ? `Use the phone ${phoneWith(number) ?? 'that uses this number'}. All its chats stay here.`
               : 'Works with WhatsApp and WhatsApp Business on your phone.'}
           </DialogDescription>
         </DialogHeader>
-        {linking ? (
-          <LinkPhone number={linking} again={!!number} onClose={close} />
+        {isAsked ? (
+          <Risk
+            isAccepted={isAccepted}
+            onAccept={setAccepted}
+            onGoOn={() => setReading(false)}
+            onSafer={onSafer}
+            onCancel={onClose}
+          />
+        ) : linking ? (
+          <LinkPhone number={linking} again={!!number} acceptsRisk={isAccepted || undefined} onClose={onClose} />
         ) : (
-          <NewNumber onAdded={setAdded} onCancel={close} />
+          <NewNumber onAdded={setAdded} onBack={() => setReading(true)} />
         )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function NewNumber({
-  onAdded,
+const RISKS: Array<[LucideIcon, string, string]> = [
+  [
+    TriangleAlert,
+    'WhatsApp can block the number, for some time or for good',
+    'Then it stops working in WhatsApp everywhere, also on your phone. We cannot prevent it, and we cannot undo it.',
+  ],
+  [
+    Users,
+    'What makes it more likely',
+    'Writing to many people who do not know you, sending the same text again and again, or using a new number.',
+  ],
+  [
+    Shield,
+    'Do not use a number you cannot do without',
+    'Your main business number belongs on the official connection, which WhatsApp allows.',
+  ],
+];
+
+function Risk({
+  isAccepted,
+  onAccept,
+  onGoOn,
+  onSafer,
   onCancel,
 }: {
-  onAdded: (number: WhatsAppNumber) => void;
+  isAccepted: boolean;
+  onAccept: (isAccepted: boolean) => void;
+  onGoOn: () => void;
+  onSafer?: () => void;
   onCancel: () => void;
+}): JSX.Element {
+  return (
+    <>
+      <ul className="space-y-4 text-[13px]">
+        {RISKS.map(([Icon, title, text]) => (
+          <li key={title} className="flex gap-3">
+            <Icon className="soft mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
+            <span className="min-w-0">
+              <b className="block font-semibold">{title}</b>
+              <span className="soft block text-pretty">{text}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium">
+        <input
+          type="checkbox"
+          className="h-4 w-4 flex-none touch:h-5 touch:w-5"
+          checked={isAccepted}
+          onChange={(e) => onAccept(e.target.checked)}
+        />
+        I understand that WhatsApp may block this number
+      </label>
+      <DialogFooter>
+        {!onSafer && (
+          <Button variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+        <Button variant={onSafer ? 'outline' : 'default'} disabled={!isAccepted} onClick={onGoOn}>
+          Continue with a QR code
+        </Button>
+        {onSafer && <Button onClick={onSafer}>Use WhatsApp Business instead</Button>}
+      </DialogFooter>
+    </>
+  );
+}
+
+function NewNumber({
+  onAdded,
+  onBack,
+}: {
+  onAdded: (number: WhatsAppNumber) => void;
+  onBack: () => void;
 }): JSX.Element {
   const qc = useQueryClient();
   const form = useForm<FormValues>({ resolver: zodResolver(schema) });
   const { errors } = form.formState;
   const connect = useMutation({
-    mutationFn: numbersApi.connectUnofficial,
+    mutationFn: (v: FormValues) => numbersApi.connectUnofficial({ ...v, acceptsRisk: true }),
     onSuccess: (number) => {
       void qc.invalidateQueries({ queryKey: ['whatsapp-numbers'] });
       onAdded(number);
@@ -118,8 +199,8 @@ function NewNumber({
       />
       {connect.error && <Problem>{apiErrorMessage(connect.error, 'The number was not added. Try again.')}</Problem>}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel}>
-          Cancel
+        <Button type="button" variant="outline" onClick={onBack}>
+          Back
         </Button>
         <Button type="submit" busy={connect.isPending}>
           {connect.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -133,10 +214,12 @@ function NewNumber({
 function LinkPhone({
   number,
   again,
+  acceptsRisk,
   onClose,
 }: {
   number: WhatsAppNumber;
   again: boolean;
+  acceptsRisk?: true;
   onClose: () => void;
 }): JSX.Element {
   const qc = useQueryClient();
@@ -144,7 +227,7 @@ function LinkPhone({
   const [pairingCode, setPairingCode] = useState<string | null>(null);
 
   const start = useMutation({
-    mutationFn: () => numbersApi.reconnect(number.id),
+    mutationFn: () => numbersApi.reconnect(number.id, acceptsRisk),
     onMutate: () => setPairingCode(null),
     onSuccess: (status) => qc.setQueryData(key, status),
   });

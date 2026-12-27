@@ -11,7 +11,7 @@
     --foreground: 240 3% 12%;
     --card: 0 0% 100%;
     --card-foreground: 240 3% 12%;
-    --primary: 145 76% 25%;
+    --primary: 240 3% 12%;
     --primary-foreground: 0 0% 100%;
     --secondary: 240 4% 94%;
     --secondary-foreground: 240 3% 12%;
@@ -23,7 +23,7 @@
     --destructive-foreground: 0 0% 100%;
     --border: 240 4% 90%;
     --input: 240 3% 56%;
-    --ring: 145 76% 25%;
+    --ring: 240 3% 12%;
     --radius: 0.625rem;
 
     /* Surfaces and text */
@@ -37,15 +37,22 @@
     --line: rgb(0 0 0 / 0.1);
     --fill: rgb(0 0 0 / 0.055);
     --fill-strong: rgb(0 0 0 / 0.09);
+    /* A filled button that is off: in dark it must step back behind the second button. */
+    --off: rgb(0 0 0 / 0.09);
     --control: #ffffff;
     --segment: #ffffff;
     --field: #ffffff;
     --avatar: #e3e3e7;
     --avatar-ink: #4b4b53;
 
-    /* Meaning */
-    --brand: #0f7038;
+    /* Controls are black and white. Colour means a number, a note or a failure. */
+    --brand: #1d1d1f;
     --on-brand: #ffffff;
+    --brand-hover: #3a3a3d;
+    --brand-pressed: #4c4c50;
+    --menu-hover: rgb(0 0 0 / 0.07);
+
+    /* Meaning */
     --bubble-in: #ebebed;
     --bubble-in-soft: #595960;
     --read: #a5ecff;
@@ -61,7 +68,13 @@
     --float: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 10px 30px rgb(0 0 0 / 0.2);
     /* How much of a number's colour goes into a tint. */
     --tint-strength: 12%;
+    /* Grey and red text on a tint or on the chosen row of the sidebar. */
     --on-tint-soft: #55555d;
+    --on-tint-bad: #b81a11;
+
+    /* The logo is never yellow on a light background, nor inside the inbox. */
+    --logo: #1c1206;
+    --logo-line: #1c1206;
   }
 
   .dark {
@@ -71,8 +84,8 @@
     --foreground: 240 8% 95%;
     --card: 240 3% 12%;
     --card-foreground: 240 8% 95%;
-    --primary: 143 57% 54%;
-    --primary-foreground: 143 54% 5%;
+    --primary: 240 8% 95%;
+    --primary-foreground: 240 3% 12%;
     --secondary: 240 3% 20%;
     --secondary-foreground: 240 8% 95%;
     --muted: 240 3% 18%;
@@ -83,7 +96,7 @@
     --destructive-foreground: 5 80% 10%;
     --border: 240 3% 23%;
     --input: 240 3% 46%;
-    --ring: 143 57% 54%;
+    --ring: 240 8% 95%;
 
     --win: #1d1d1f;
     --side: #161618;
@@ -95,14 +108,19 @@
     --line: rgb(255 255 255 / 0.11);
     --fill: rgb(255 255 255 / 0.09);
     --fill-strong: rgb(255 255 255 / 0.15);
+    --off: rgb(255 255 255 / 0.05);
     --control: #3a3a3d;
     --segment: #5c5c61;
     --field: #29292b;
     --avatar: #434348;
     --avatar-ink: #e2e2e7;
 
-    --brand: #45cc78;
-    --on-brand: #06140b;
+    --brand: #f2f2f4;
+    --on-brand: #1d1d1f;
+    --brand-hover: #dcdce0;
+    --brand-pressed: #c6c6cb;
+    --menu-hover: rgb(255 255 255 / 0.08);
+
     --bubble-in: #343437;
     --bubble-in-soft: #bcbcc3;
     --note: #3d3514;
@@ -117,6 +135,10 @@
     --float: 0 0 0 0.5px rgb(255 255 255 / 0.18), 0 10px 30px rgb(0 0 0 / 0.2);
     --tint-strength: 34%;
     --on-tint-soft: #c4c4cb;
+    --on-tint-bad: #ff9087;
+
+    --logo: #ffc729;
+    --logo-line: #ffffff;
   }
 
   /* The colour of one of the user's numbers: --n for its name and marks, --n-fill behind white text. */
@@ -159,6 +181,11 @@
     outline-offset: 1px;
   }
 
+  /* Filled like the ring, so a gap has to show. */
+  :is([type='checkbox'], [type='radio']):focus-visible {
+    outline-offset: 2px;
+  }
+
   input::placeholder,
   textarea::placeholder {
     color: var(--soft);
@@ -166,8 +193,8 @@
   }
 
   @media (prefers-contrast: more) {
-    :root { --line: #77777d; --soft: #3e3e44; }
-    .dark { --line: #8c8c93; --soft: #d6d6db; }
+    :root { --line: #77777d; --soft: #3e3e44; --on-tint-soft: #3e3e44; }
+    .dark { --line: #8c8c93; --soft: #d6d6db; --on-tint-soft: #d6d6db; }
   }
 
   @media (prefers-reduced-transparency: reduce) {

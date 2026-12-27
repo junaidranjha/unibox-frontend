@@ -14,6 +14,8 @@ export interface Reader {
   helpers: string;
   /** Each of them, with a name that is clear among them. */
   managers: { userId: string; name: string }[];
+  /** No number can be linked with a QR code now. */
+  isQrOff: boolean;
   now: number;
 }
 
@@ -143,8 +145,18 @@ export function alsoTold(outage: NumberOutage | null, r: Reader): string {
   return `, and ${listOf(names, 'and')} ${isSent ? 'got' : isMe || others.length > 1 ? 'get' : 'gets'} an email`;
 }
 
+/** It was linked with a QR code, and nobody can do that again now. */
+export const isShutOut = (n: WhatsAppNumber, { isQrOff }: Reader): boolean =>
+  isQrOff && n.provider === 'UNOFFICIAL' && !isWorking(n);
+/** What people can still do then. */
+export const shutOutWords = ({ isManager, helpers }: Reader): string =>
+  `Linking with a QR code is switched off right now. ${
+    isManager ? 'Answer its customers on the phone.' : `Ask ${helpers} who answers its customers on the phone.`
+  }`;
+
 /** For agents: who can act, and whether they know. For everybody: whether they were asked. */
-export function whoActs(outage: NumberOutage, r: Reader): string {
+export function whoActs(n: WhatsAppNumber, outage: NumberOutage, r: Reader): string {
+  if (isShutOut(n, r)) return shutOutWords(r);
   const { cause, askedAt, askedById, askedByName } = outage;
   const can =
     { NUMBER_CHANGED: 'connect the new number', PERSONAL_APP: 'move it back', ACCESS: 'renew the access', BLOCKED: 'ask WhatsApp to check this again' }[

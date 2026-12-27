@@ -1,4 +1,6 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
+import { isBack } from '@/lib/reminder';
+import { useAuthStore } from '@/lib/stores/auth.store';
 import type { Conversation, ConversationScope, Paginated } from '@/types/api';
 import { refetchLatest } from './cache';
 
@@ -25,15 +27,18 @@ export function patchConversation(
 /** Show the new state of a chat at once, moved to where it now belongs in lists by time. */
 export function placeConversation(qc: QueryClient, conversation: Conversation): void {
   patchConversation(qc, conversation.id, conversation);
+  const viewerId = useAuthStore.getState().user?.id;
   for (const [queryKey, list] of qc.getQueriesData<ConversationPages>({ queryKey: ['conversations'] })) {
-    const { scope } = queryKey[1] as { scope: ConversationScope };
-    // "Needs reply" is ordered by waiting time, and who belongs there is the server's decision.
-    if (!list || scope === 'needs-reply') continue;
+    const { scope, q } = queryKey[1] as { scope: ConversationScope; q?: string };
+    // "Needs reply" is ordered by waiting time and "Reminders" by theirs, and who belongs there is the server's decision.
+    if (!list || scope === 'needs-reply' || scope === 'reminders') continue;
     // In "Mine", chats that somebody gave them and they have not opened come first.
     const isNew = (c: Conversation): number => (scope === 'mine' && c.assignment?.isNew ? 1 : 0);
+    // Before all, those whose reminder is due.
+    const back = (c: Conversation): string => (!q && isBack(c, viewerId) ? c.reminder!.returnedAt! : '');
     const sorted = loadedConversations(list).sort(
       (a, b) =>
-        isNew(b) - isNew(a) || (b.lastMessageAt ?? '').localeCompare(a.lastMessageAt ?? ''),
+        back(b).localeCompare(back(a)) || isNew(b) - isNew(a) || (b.lastMessageAt ?? '').localeCompare(a.lastMessageAt ?? ''),
     );
     qc.setQueryData<ConversationPages>(queryKey, {
       ...list,
@@ -43,7 +48,7 @@ export function placeConversation(qc: QueryClient, conversation: Conversation): 
 }
 
 export function dropConversation(qc: QueryClient, id: string): void {
-  for (const key of ['conversation', 'messages', 'notes', 'related', 'mentionable']) {
+  for (const key of ['conversation', 'messages', 'notes', 'related', 'mentionable', 'events', 'gaps']) {
     qc.removeQueries({ queryKey: [key, id] });
   }
   qc.setQueriesData<ConversationPages>({ queryKey: ['conversations'] }, (list) =>
@@ -83,5 +88,6 @@ export function refetchLists(qc: QueryClient): void {
     refetchLatest(qc, ['conversations']);
     refetchLatest(qc, ['conversation-counts']);
     refetchLatest(qc, ['related']);
+    refetchLatest(qc, ['first-waiting']);
   }, Math.min(pages * REFETCH_EVERY_MS, 3_000));
 }

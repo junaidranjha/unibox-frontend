@@ -19,7 +19,7 @@ import { NumberTag } from '@/components/ui/number-mark';
 import { Skeleton } from '@/components/ui/skeleton';
 import { approvedApi } from '@/lib/api/endpoints';
 import { apiErrorMessage, loadProblem } from '@/lib/api/errors';
-import { byUrgency, comingDay, dateWords, MEET, namesOf, PRICES, rowOf, sayOf } from '@/lib/approved';
+import { byUrgency, comingDay, dateWords, limitWords, MEET, namesOf, PRICES, rowOf, sayOf, warningWords } from '@/lib/approved';
 import { APP_NAME } from '@/lib/brand';
 import { useApproved, useApprovedOn, usePutApproved } from '@/lib/hooks/use-approved';
 import { useNumbers } from '@/lib/hooks/use-inbox-data';
@@ -116,6 +116,16 @@ function Loading({ error, retry }: { error: Error | null; retry: () => void }): 
   );
 }
 
+function Warning({ warning, now }: { warning: NonNullable<ApprovedMessages['accounts'][number]['warning']>; now: number }): JSX.Element {
+  const { title, text } = warningWords(warning, now);
+  return (
+    <div className="maker-note !mb-2.5" data-bad role="status">
+      <b>{title}</b>
+      {text}
+    </div>
+  );
+}
+
 function Everything({
   data,
   numbers,
@@ -188,7 +198,7 @@ function Everything({
         </p>
       </div>
 
-      {data.accounts.map(({ wabaId, messages, unknownSince }) => (
+      {data.accounts.map(({ wabaId, messages, unknownSince, warning, limit }) => (
         <section key={wabaId}>
           <h2 className="sr-only">Messages for these numbers</h2>
           <div className="number-tags mb-2.5">
@@ -204,6 +214,7 @@ function Everything({
               to see if these numbers are connected.
             </p>
           )}
+          {warning && <Warning warning={warning} now={now} />}
           {messages.length === 0 ? (
             <div className="nothing !py-6">
               <b>No approved messages yet</b>
@@ -234,6 +245,7 @@ function Everything({
               ))}
             </ul>
           )}
+          {limit && <p className="soft mt-2 text-pretty text-xs">{limitWords(limit)}</p>}
         </section>
       ))}
 

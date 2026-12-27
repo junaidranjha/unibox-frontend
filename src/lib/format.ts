@@ -1,6 +1,7 @@
 import { differenceInCalendarDays, format, isSameYear } from 'date-fns';
 import type { Contact, Conversation, WhatsAppNumber } from '@/types/api';
 import { plainWords } from './formatting';
+import { idName, isNoName } from './hidden-number';
 import { formatPhone } from './utils';
 
 /** Customers choose their own name, and some consist only of spaces or invisible characters. */
@@ -8,12 +9,31 @@ const VISIBLE = /[^\s\p{C}\p{Default_Ignorable_Code_Point}\u2800]/u;
 const chosenName = (c: Contact): string | undefined =>
   [c.name, c.phoneBookName, c.profileName].find((name): name is string => !!name && VISIBLE.test(name));
 
-export const contactName = (contact: Contact): string => chosenName(contact) ?? formatPhone(contact.waId);
+export const contactName = (contact: Contact): string =>
+  chosenName(contact) ?? (contact.username ? `@${contact.username}` : contact.hidden ? idName(contact) : formatPhone(contact.waId));
 
-export const isUnnamed = (contact: Contact): boolean => !chosenName(contact);
+export const isUnnamed = (contact: Contact): boolean => !chosenName(contact) && !contact.username;
 
+/** English, German, Spanish, Portuguese and French. Not "Don" and "Dom", which are first names too. */
+const TITLES = new Set(
+  (
+    'mr mrs ms miss mx sir madam lady lord dr prof professor doctor rev reverend ' +
+    'herr herrn hr frau fr fräulein frl familie fam doktor professorin mag ing dipl ' +
+    'sr sra srta sres señor señora señorita doña dra doctora profa profesor profesora lic ' +
+    'senhor senhora senhorita dona doutor doutora professora ' +
+    'm mm mme mmes mlle monsieur madame mademoiselle maître docteur docteure professeur professeure pr'
+  ).split(' '),
+);
+
+/** "Frau Lindt", "Dr. Eva Kern", "Mr.Example": the first word is not what anybody is called. */
+export const hasTitle = (name: string): boolean => TITLES.has(name.trim().normalize('NFC').toLowerCase().split(/[\s.,/&]/)[0]!);
+
+/** What to call somebody in our own sentences. After a title that is the whole name. */
 export const firstName = (name: string): string =>
-  name.startsWith('+') ? name : (name.split(/\s+/)[0] ?? name);
+  isNoName(name) || name.startsWith('@') || hasTitle(name) ? name.trim() : (name.trim().split(/\s+/)[0] ?? name);
+
+/** For "Hello …" in a message to them. Empty when we cannot know it, so that whoever writes fills it in. */
+export const greetingName = (name: string): string => (isNoName(name) || name.startsWith('@') || hasTitle(name) ? '' : firstName(name));
 
 export const clockTime = (iso: string): string => format(new Date(iso), 'HH:mm');
 
@@ -32,6 +52,13 @@ export function momentOf(iso: string, now: number): string {
   const days = differenceInCalendarDays(now, new Date(iso));
   const day = dayTitle(iso, now).replace(/^.*, /, '');
   return days <= 0 ? clockTime(iso) : `${days === 1 ? 'yesterday' : day}, ${clockTime(iso)}`;
+}
+
+/** "today at 14:05", "yesterday at 14:05", "on Tuesday at 14:05", "on 3 December at 14:05". */
+export function whenWords(iso: string, now: number): string {
+  const days = differenceInCalendarDays(now, new Date(iso));
+  const day = dayTitle(iso, now).replace(/^.*, /, '');
+  return `${days <= 0 ? 'today' : days === 1 ? 'yesterday' : `on ${day}`} at ${clockTime(iso)}`;
 }
 
 /** A moment to come: "18:00" today, "24 December" later. */
@@ -81,6 +108,8 @@ export function fileSize(bytes: number): string {
 export interface Unsent {
   outgoing?: { text: string; file?: File; error?: string };
   draft?: string;
+  /** The name of an approved message that is being filled in. */
+  approved?: string;
   file?: File;
   noteDraft?: string;
 }
@@ -90,7 +119,7 @@ export function previewLine(
   c: Conversation,
   viewerId: string | undefined,
   number: WhatsAppNumber | undefined,
-  { outgoing, draft, file, noteDraft }: Unsent = {},
+  { outgoing, draft, approved, file, noteDraft }: Unsent = {},
 ): { text: string; failed: boolean } {
   if (outgoing) {
     const text = outgoing.text || outgoing.file?.name || '';
@@ -98,15 +127,19 @@ export function previewLine(
       ? { text: `Not sent: ${text}`, failed: true }
       : { text: `Sending: ${text}`, failed: false };
   }
+  const text = plainWords(c.lastMessagePreview ?? '') || 'No messages yet';
+  const last = c.lastMessage;
+  // Before what somebody wrote since: the customer has no answer, and nothing else in the list says so.
+  if (last?.direction === 'OUTBOUND' && (last.unconfirmed || last.status === 'FAILED')) {
+    return { text: `${last.unconfirmed ? 'Not confirmed' : 'Not sent'}: ${text}`, failed: true };
+  }
+  if (approved && !c.canReply) return { text: `Draft: ${approved}`, failed: false };
   if (draft?.trim() || file) return { text: `Draft: ${draft?.trim() || file?.name}`, failed: false };
   if (noteDraft?.trim()) return { text: `Draft note: ${noteDraft.trim()}`, failed: false };
   if (c.lastNote) return { text: `Note: ${c.lastNote.text}`, failed: false };
-  const text = plainWords(c.lastMessagePreview ?? '') || 'No messages yet';
-  const last = c.lastMessage;
   if (!last || last.direction === 'INBOUND') return { text, failed: false };
-  if (last.unconfirmed) return { text: `Not confirmed: ${text}`, failed: true };
-  if (last.status === 'FAILED') return { text: `Not sent: ${text}`, failed: true };
   if (last.sentByUserId && last.sentByUserId === viewerId) return { text: `You: ${text}`, failed: false };
+  if (last.automatic === 'WELCOME' || last.automatic === 'AWAY') return { text: `Automatic: ${text}`, failed: false };
   // Sent from the phone: we know the number, not the person.
   const sender = last.senderName ? firstName(last.senderName) : number?.displayName;
   return { text: sender ? `${sender}: ${text}` : text, failed: false };

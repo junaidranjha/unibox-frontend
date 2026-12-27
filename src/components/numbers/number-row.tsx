@@ -1,7 +1,9 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ellipsis } from 'lucide-react';
+import { ChevronRight, Ellipsis } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { SectionRow } from '@/components/dashboard/section';
@@ -19,17 +21,23 @@ import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@/compone
 import { membersApi, numbersApi } from '@/lib/api/endpoints';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { plural } from '@/lib/format';
+import { useAutoMessagesOn } from '@/lib/hooks/use-auto-messages';
+import { useFreeReplies } from '@/lib/hooks/use-free-replies';
 import { useNumberName } from '@/lib/hooks/use-inbox-data';
+import { useMedia } from '@/lib/hooks/use-media';
 import { useCanFix, useReader } from '@/lib/hooks/use-number-problems';
 import { useNow } from '@/lib/hooks/use-now';
+import { freeLine } from '@/lib/free-replies';
 import {
   doubtLine,
   fixLabel,
   gapLine,
   isDoubted,
+  isShutOut,
   isWorking,
   lastMessage,
   outageOf,
+  shutOutWords,
   sinceLine,
   stateLabel,
   testLabel,
@@ -37,8 +45,9 @@ import {
   whyLost,
 } from '@/lib/number-problems';
 import { importLine, whyUnlinked } from '@/lib/phone-app';
-import { useUiStore } from '@/lib/stores/ui.store';
+import { ONE_COLUMN, useUiStore } from '@/lib/stores/ui.store';
 import { cn, formatPhone } from '@/lib/utils';
+import { openText } from '@/lib/working-hours';
 import { NUMBER_COLORS, type NumberColor, type WhatsAppNumber } from '@/types/api';
 import { ProgressBar } from './connect-phone-app-dialog';
 
@@ -66,6 +75,7 @@ export function NumberRow({
   onOpen: (dialog: NumberDialog) => void;
 }): JSX.Element {
   const qc = useQueryClient();
+  const router = useRouter();
   const [asking, setAsking] = useState(false);
   const linked = n.provider === 'UNOFFICIAL';
   const { phoneApp } = n;
@@ -102,6 +112,10 @@ export function NumberRow({
   });
 
   const setTesting = useUiStore((s) => s.setTesting);
+  const setFreeOf = useUiStore((s) => s.setFreeOf);
+  const freeReplies = useFreeReplies();
+  const isPhone = useMedia(ONE_COLUMN);
+  const free = n.isActive ? freeReplies.of(n) : null;
   const test = testLabel(n, reader);
   const doubt = doubtLine(n, reader);
   const buttons = (reconnectable || test) && (
@@ -119,6 +133,14 @@ export function NumberRow({
     </>
   );
 
+  // Only numbers for which we send them ourselves.
+  const sendsHere = useAutoMessagesOn() && !linked && !phoneApp && n.hours;
+  const autos = sendsHere
+    ? [sendsHere.welcome.isOn && 'welcome', sendsHere.isOn && sendsHere.away.isOn && 'away'].filter(Boolean)
+    : [];
+  const autoText = autos.length > 0 && `, ${autos.join(' and ')} message on`;
+
+  const hoursPage = `/numbers/${n.id}/hours`;
   const mark = <SimMark detailed className="!h-6 !w-5" />;
   return (
     <SectionRow data-color={n.color}>
@@ -172,10 +194,13 @@ export function NumberRow({
           <p className="mt-0.5 text-pretty text-xs">
             {/* What is said about a test has its own time. */}
             {!isDoubted(outage) && <b className="font-semibold">{sinceLine(outage, now)} </b>}
-            {whyLost(n, outage, reader)} Your chats are safe here. {whoActs(outage, reader)}
+            {whyLost(n, outage, reader)} Your chats are safe here. {whoActs(n, outage, reader)}
           </p>
         )}
         {missing && <p className="mt-0.5 text-pretty text-xs">{missing}</p>}
+        {!outage && isShutOut(n, reader) && (
+          <p className="mt-0.5 text-pretty text-xs">Its chats stay here. {shutOutWords(reader)}</p>
+        )}
         {!outage && phoneApp && n.isActive && !n.isConnected && (
           <p className="mt-0.5 text-pretty text-xs">{whyUnlinked(phoneApp, next)}</p>
         )}
@@ -210,11 +235,38 @@ export function NumberRow({
             )}
           </div>
         )}
-        {doubt ? (
-          <p className="digits mt-0.5 text-pretty text-xs font-medium">{doubt}</p>
-        ) : (
-          n.isConnected && lastMessage(n, now) && <p className="soft digits mt-0.5 text-xs">{lastMessage(n, now)}</p>
-        )}
+        <div className="facts">
+          {doubt ? (
+            <p className="digits text-pretty font-medium">{doubt}</p>
+          ) : (
+            n.isConnected && lastMessage(n, now) && <p className="soft digits">{lastMessage(n, now)}</p>
+          )}
+          {free === undefined || free?.state === 'UNKNOWN' ? (
+            (free || freeReplies.isFailed) && <p className="soft">Free replies: not counted right now</p>
+          ) : free ? (
+            <button
+              type="button"
+              className={cn('fact digits', free.state === 'FINE' && 'phone-hidden')}
+              data-strong={free.state === 'LOW' || free.state === 'ENDING' || free.state === 'OUT' ? '' : undefined}
+              data-bad={free.state === 'REFUSED' ? '' : undefined}
+              onClick={() => setFreeOf(n.id)}
+            >
+              <span className="sr-only">{name}, </span>
+              <span>{freeLine(free, isPhone)}</span>
+              <ChevronRight aria-hidden="true" />
+            </button>
+          ) : null}
+          {n.hours !== undefined && (
+            <Link href={hoursPage} className={cn('fact', !n.hours?.isOn && !autoText && 'phone-hidden')}>
+              <span className="sr-only">{name}, </span>
+              <span>
+                Working hours: {openText(n.hours, now)}
+                {autoText}
+              </span>
+              <ChevronRight aria-hidden="true" />
+            </Link>
+          )}
+        </div>
         {buttons && <div className="mt-2 flex flex-wrap gap-2 sm:hidden">{buttons}</div>}
       </div>
 
@@ -234,6 +286,10 @@ export function NumberRow({
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => onOpen('people')}>Choose who can use it…</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onOpen('rename')}>Rename…</DropdownMenuItem>
+            {n.hours !== undefined && (
+              <DropdownMenuItem onSelect={() => router.push(hoursPage)}>Hours and messages…</DropdownMenuItem>
+            )}
+            {free && <DropdownMenuItem onSelect={() => setFreeOf(n.id)}>Free replies…</DropdownMenuItem>}
             {linked && n.isActive && n.isConnected && (
               <DropdownMenuItem onSelect={() => importChats.mutate()}>Add older chats</DropdownMenuItem>
             )}

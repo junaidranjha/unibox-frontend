@@ -9,7 +9,8 @@ const KEY = 'unibox.unsent';
 type InboxState = ReturnType<typeof useInboxStore.getState>;
 type Kept = Pick<
   InboxState,
-  'selectedConversationId' | 'numberFilter' | 'scope' | 'drafts' | 'noteDrafts' | 'outbox'
+  | 'selectedConversationId' | 'numberFilter' | 'scope' | 'drafts' | 'noteDrafts' | 'asks' | 'approvedForms' | 'blankValues' | 'putBack' | 'quotes'
+  | 'outbox' | 'joinedAway' | 'newChat'
 >;
 
 const kept = (s: InboxState): Kept => ({
@@ -18,7 +19,14 @@ const kept = (s: InboxState): Kept => ({
   scope: s.scope,
   drafts: s.drafts,
   noteDrafts: s.noteDrafts,
+  asks: s.asks,
+  approvedForms: s.approvedForms,
+  blankValues: s.blankValues,
+  putBack: s.putBack,
+  quotes: s.quotes,
   outbox: s.outbox,
+  joinedAway: s.joinedAway,
+  newChat: s.newChat,
 });
 
 /** Bring back what this same person left in this tab. */

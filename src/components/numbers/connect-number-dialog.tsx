@@ -57,7 +57,7 @@ export function ConnectNumberDialog({
             <Way
               icon={QrCode}
               title="Connect with a QR code"
-              text="For a number in WhatsApp on a phone. Link it the way you link WhatsApp Web."
+              text="Also for personal WhatsApp numbers. WhatsApp may block a number for this."
               onClick={() => onChoose('qr')}
             />
           )}

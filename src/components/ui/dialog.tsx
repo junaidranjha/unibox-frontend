@@ -16,6 +16,7 @@ export const DialogOverlay = forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
+    data-window="" // notices look for it
     className={cn(
       'fixed inset-0 z-50 bg-black/40 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
       className,
@@ -27,6 +28,8 @@ DialogOverlay.displayName = 'DialogOverlay';
 
 /** Of the dialog that is open. A dialog that replaces it, such as the next step, returns there too. */
 let currentOpener: HTMLElement | null = null;
+/** The dialog that opened last. One that was replaced closes after the next has opened. */
+let newest: object | null = null;
 
 /** What to return to. A menu closes as its dialog opens, so then it is the button of that menu. */
 function openerOf(focused: Element | null): HTMLElement | null {
@@ -61,11 +64,12 @@ export const DialogContent = forwardRef<
           const isReplacing = currentOpener && document.activeElement === document.body;
           opener.current = isReplacing ? currentOpener : openerOf(document.activeElement);
           currentOpener = opener.current;
+          newest = opener;
           onOpenAutoFocus?.(e);
         }}
         // Radix only returns to a DialogTrigger, and ours are opened from state.
         onCloseAutoFocus={(e) => {
-          if (currentOpener === opener.current) currentOpener = null;
+          if (newest === opener) currentOpener = null;
           onCloseAutoFocus?.(e);
           if (e.defaultPrevented) return;
           e.preventDefault();
@@ -82,7 +86,7 @@ export const DialogContent = forwardRef<
           'data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-1/2 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-1/2',
           // Names without spaces wrap, or they would push the buttons out of sight.
           'grid-cols-[minmax(0,1fr)] [overflow-wrap:anywhere]',
-          'fixed left-[50%] top-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl bg-background p-5 [box-shadow:var(--float)] duration-150 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+          'fixed left-[50%] top-[50%] z-50 grid max-h-[calc(100dvh-2rem-2*var(--room-window,0px))] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl bg-background p-5 [box-shadow:var(--float)] duration-150 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
           className,
         )}
         {...props}

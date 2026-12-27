@@ -39,13 +39,16 @@ export function replyUntil({ canReply, canReplyUntil, replyBlock }: ReplyTime, n
 }
 
 /** For the time left in the chat list. */
-export const laterHint = (n: WhatsAppNumber | undefined): string =>
-  n?.phoneApp
-    ? 'To answer here. Later only on the phone, or here when they write again.'
-    : 'To answer. Later you have to wait until they write again.';
+export const laterHint = (n: WhatsAppNumber | undefined, hasApproved: boolean): string =>
+  hasApproved
+    ? 'To write in your own words. Later you need an approved message.'
+    : n?.phoneApp
+      ? 'To answer here. Later only on the phone, or here when they write again.'
+      : 'To answer. Later you have to wait until they write again.';
 
 /** What works when the time is over. */
-export function laterWords(customer: string, n: WhatsAppNumber, r: Reader): string {
+export function laterWords(customer: string, n: WhatsAppNumber, r: Reader, hasApproved: boolean): string {
+  if (hasApproved) return `Later you need an approved message${n.phoneApp ? ', or the phone' : ''}.`;
   if (!n.phoneApp) return `Later you can answer when ${customer} writes again.`;
   return r.isManager
     ? `Later you can answer on the phone, or here when ${customer} writes again.`
@@ -53,12 +56,20 @@ export function laterWords(customer: string, n: WhatsAppNumber, r: Reader): stri
 }
 
 /** The time ended while somebody was writing. */
-export function heldWords(block: Conversation['replyBlock'], customer: string, n: WhatsAppNumber, r: Reader): { title: string; text: string } {
-  const next = !n.phoneApp
-    ? `You can send it when ${customer} writes again.`
-    : r.isManager
-      ? `To answer now, use ${thePhone(n)}.`
-      : `${capital(r.helpers)} can answer on the phone.`;
+export function heldWords(
+  block: Conversation['replyBlock'],
+  customer: string,
+  n: WhatsAppNumber,
+  r: Reader,
+  canChoose: boolean,
+): { title: string; text: string } {
+  const next = canChoose
+    ? `To answer now, choose an approved message${n.phoneApp ? ', or use the phone' : ''}.`
+    : !n.phoneApp
+      ? `You can send it when ${customer} writes again.`
+      : r.isManager
+        ? `To answer now, use ${thePhone(n)}.`
+        : `${capital(r.helpers)} can answer on the phone.`;
   return {
     title:
       block === 'TOO_LATE'
@@ -69,6 +80,24 @@ export function heldWords(block: Conversation['replyBlock'], customer: string, n
     text: `Finish writing, we keep it. ${next}`,
   };
 }
+
+/** Instead of the reply box, where approved messages exist. Only WhatsApp is behind this, so it says why. */
+export function overTitle(block: Conversation['replyBlock'], customer: string, r: Reader): string {
+  switch (block) {
+    case 'NOT_YET':
+      return `${customer} has not written to you yet`;
+    case 'NOT_SINCE':
+      return `${customer} has not written since ${r.name} was connected again`;
+    case 'REFUSED':
+      return `WhatsApp says that ${customer} last wrote more than 24 hours ago`;
+    default:
+      return `More than 24 hours since ${customer} last wrote`;
+  }
+}
+
+/** The phone has no such limit, and costs nothing. */
+export const phoneToo = (n: WhatsAppNumber, r: Reader): string =>
+  !n.phoneApp ? '' : r.isManager ? ` You can also answer on ${thePhone(n)}, at no cost.` : ` ${capital(r.helpers)} can also answer on the phone, at no cost.`;
 
 /** Instead of the reply box. */
 export function replyClosed(
@@ -83,7 +112,7 @@ export function replyClosed(
     if (block === 'TOO_LATE') {
       return {
         title: tooLate,
-        text: `WhatsApp lets you write in your own words for 24 hours after a customer writes. You can answer here when ${customer} writes again. If it is urgent, call ${phone.replaceAll(' ', NO_BREAK)}.`,
+        text: `WhatsApp lets you write in your own words for 24 hours after a customer writes. You can answer here when ${customer} writes again.${phone && ` If it is urgent, call ${phone.replaceAll(' ', NO_BREAK)}.`}`,
       };
     }
     return block === 'REFUSED'

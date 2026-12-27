@@ -31,7 +31,7 @@ export function rowToFocus(id: string): HTMLElement | undefined {
 }
 
 /** The row next to a chat that is about to leave the list. */
-function rowBeside(id: string): HTMLElement | undefined {
+export function rowBeside(id: string): HTMLElement | undefined {
   const rows = [...document.querySelectorAll<HTMLElement>('[data-conversation]')];
   const at = rows.findIndex((r) => r.dataset.conversation === id);
   return at < 0 ? rowToFocus(id) : rows[at + 1] ?? rows[at - 1];

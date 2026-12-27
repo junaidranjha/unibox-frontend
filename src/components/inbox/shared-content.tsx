@@ -2,7 +2,7 @@
 
 import { Copy, MapPin, User } from 'lucide-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { copyText } from '@/lib/copy';
 import { IconButton } from '@/components/ui/icon-button';
 import { useFocusOnMount } from '@/lib/hooks/use-focus-on-mount';
 import type { SharedContact, SharedLocation } from '@/types/api';
@@ -54,7 +54,7 @@ export function ContactCards({ contacts }: { contacts: SharedContact[] }): JSX.E
               <div key={phone} className="shared-phone">
                 {/* Without a name the number is the title. */}
                 {contact.name || j > 0 ? <span className="digits">{phone}</span> : <b className="digits">{phone}</b>}
-                <IconButton label={`Copy ${phone}`} onClick={() => void copy(phone)}>
+                <IconButton label={`Copy ${phone}`} onClick={() => void copyText(phone, 'Number copied')}>
                   <Copy className="h-3.5 w-3.5" />
                 </IconButton>
               </div>
@@ -69,13 +69,4 @@ export function ContactCards({ contacts }: { contacts: SharedContact[] }): JSX.E
       )}
     </>
   );
-}
-
-async function copy(phone: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(phone);
-    toast.success('Number copied');
-  } catch {
-    toast.error('The browser did not allow copying. Select the number and copy it yourself.');
-  }
 }

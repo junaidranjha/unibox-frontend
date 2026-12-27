@@ -6,6 +6,7 @@ import { useTheme } from 'next-themes';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ApprovedSection } from '@/components/approved/approved-section';
+import { HiddenFirstSteps } from '@/components/inbox/first-steps';
 import { AlertSettings } from '@/components/settings/alerts';
 import { DeleteDataDialog } from '@/components/settings/delete-data-dialog';
 import { PageBody, Section, SectionRow } from '@/components/dashboard/section';
@@ -55,6 +56,7 @@ export default function SettingsPage(): JSX.Element {
           </SectionRow>
         </Section>
         <AlertSettings />
+        <HiddenFirstSteps />
         <Section title="Workspace">
           <SectionRow className="justify-between">
             <span className="soft">Name</span>

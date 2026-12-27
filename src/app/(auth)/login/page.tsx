@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
-import { authApi, configApi } from '@/lib/api/endpoints';
+import { authApi, configApi, type PublicConfig } from '@/lib/api/endpoints';
 import { apiErrorMessage, apiErrorStatus, SERVER_PROBLEM } from '@/lib/api/errors';
 import { email, rememberedEmail, rememberEmail } from '@/lib/forms';
 import { useFocusOnMount } from '@/lib/hooks/use-focus-on-mount';
@@ -106,14 +106,34 @@ export default function LoginPage(): JSX.Element {
           <Button type="submit" size="lg" className="w-full" busy={login.isPending}>
             {login.isPending ? 'Signing in…' : 'Sign in'}
           </Button>
-          <p className="text-center text-sm text-muted-foreground">
-            No account?{' '}
-            <Link className="text-primary underline underline-offset-4" href="/signup">
-              Create a workspace
-            </Link>
-          </p>
+          {/* Empty until the answer is there, but as high as with it, so nothing above moves. */}
+          <p className="min-h-5 text-center text-sm text-muted-foreground">{config && <NoAccount config={config} />}</p>
         </form>
       </CardContent>
     </Card>
+  );
+}
+
+function NoAccount({ config }: { config: PublicConfig }): JSX.Element {
+  const { enabled, earlyAccessUrl } = config.publicSignup ?? { enabled: false, earlyAccessUrl: null };
+  const link = 'text-primary underline underline-offset-4';
+  if (enabled) {
+    return (
+      <>
+        No account?{' '}
+        <Link className={link} href="/signup">
+          Create a workspace
+        </Link>
+      </>
+    );
+  }
+  if (!earlyAccessUrl) return <>New accounts are by invitation for now.</>;
+  return (
+    <>
+      No account?{' '}
+      <a className={link} href={earlyAccessUrl}>
+        Ask for early access
+      </a>
+    </>
   );
 }

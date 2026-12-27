@@ -12,6 +12,11 @@ export function apiErrorCode(err: unknown): string | undefined {
   return axios.isAxiosError<{ code?: string }>(err) ? err.response?.data?.code : undefined;
 }
 
+/** The approved message that the customer has just got, when the server sent no other one because of it. */
+export function otherSentId(err: unknown): string | undefined {
+  return axios.isAxiosError<{ sentId?: string }>(err) ? err.response?.data?.sentId : undefined;
+}
+
 /**
  * The backend's own message for a failed request, or `fallback` if it did not send one. A fallback
  * that says what went wrong ("The role was not changed") also serves for a crash of the server; one

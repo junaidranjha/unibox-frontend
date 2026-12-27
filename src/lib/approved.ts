@@ -10,9 +10,24 @@ export const APPROVED_PAGE = '/settings/approved-messages';
 export const PRICES = 'https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing';
 export const WHATSAPP_MANAGER = 'https://business.facebook.com/latest/whatsapp_manager/message_templates';
 
+/** What one customer can get, among the loaded data. */
+export const approvedForKey = (conversationId: string): string[] => ['approved-for', conversationId];
+
+/** What can be sent to somebody new, among the loaded data. */
+export const NEW_CHAT_OPTIONS = ['new-chat-options'];
+
 /** Said wherever somebody meets approved messages for the first time. */
 export const MEET =
   'WhatsApp lets you write in your own words for 24 hours after a customer writes. Later you need a message WhatsApp has approved. A new one can take a day to be approved.';
+
+/**
+ * Meta did not say whether it took a message. Looking in WhatsApp helps only where a phone shows the chat; everywhere
+ * else, people have to know what a second one would mean.
+ */
+export function doubtWords(reason: string | null | undefined, { who, isApproved, onPhone }: { who: string; isApproved: boolean; onPhone: boolean }): string {
+  if (reason && onPhone && !isApproved) return reason;
+  return `We could not confirm whether this was sent. If you send it again, ${who} may get it twice${isApproved ? ', and you may pay twice' : ''}.`;
+}
 
 /** What somebody has to do something about comes first. */
 const ORDER: ApprovedState[] = [
@@ -92,6 +107,37 @@ export function refusalWords(refusal: ApprovedMessage['refusal']): { why: string
       return { why: 'WhatsApp gave no exact reason.', fix: `Often it is one of these: ${usual}` };
   }
 }
+
+type Account = ApprovedMessages['accounts'][number];
+
+/** Meta says that ordinary messages were really advertising. First it warns, then it limits them, then it charges for all as advertising. */
+export function warningWords({ kind, at, until }: NonNullable<Account['warning']>, now: number): { title: string; text: string } {
+  const end = until ? ` until ${dateWords(until, now)}` : ' for now';
+  const leaveOut = 'Leave offers and news out of your messages.';
+  switch (kind) {
+    case 'WARNED':
+      return {
+        title: `WhatsApp warned you about these messages ${dayWords(at, now)}`,
+        text: `It says that some were really advertising. If that goes on, it lets you send only a few a day, and then counts all of them as advertising. ${leaveOut}`,
+      };
+    case 'LIMITED':
+      return {
+        title: `WhatsApp lets only some of these messages through each day${end}`,
+        text: `It says that some were really advertising. If that goes on, it counts all of them as advertising. ${leaveOut}`,
+      };
+    case 'SUSPENDED':
+      return {
+        title: `WhatsApp counts all these messages as advertising${end}`,
+        text: `They cost more, because WhatsApp says that some were really advertising. ${leaveOut}`,
+      };
+  }
+}
+
+/** Meta counts more than we can see, so ours is the least it can be. */
+export const limitWords = ({ perDay, used }: NonNullable<Account['limit']>): string =>
+  `WhatsApp lets you write first to ${perDay.toLocaleString('en')} people in 24 hours, from all numbers of one Meta business together. ${
+    used > 0 ? `You have written to at least ${used.toLocaleString('en')}. ` : ''
+  }Answers to people who wrote in the last 24 hours do not count.`;
 
 /** "Olivia" */
 export const doneBy = ({ name }: DoneBy): string => (name ? firstName(name) : 'Somebody who left');

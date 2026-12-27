@@ -9,7 +9,7 @@ let current: { conversationId: string; run: () => void } | null = null;
 let gone = { conversationId: '', at: 0 };
 
 /** Say what was done, with a way back for 8 seconds: the button or ⌘Z. */
-export function offerUndo(conversationId: string, message: string, undo: () => void): void {
+export function offerUndo(conversationId: string, message: string, undo: () => void, label = 'Undo'): void {
   if (gone.conversationId === conversationId && Date.now() - gone.at < JUST_NOW_MS) {
     toast(message); // this person may no longer change it
     return;
@@ -30,7 +30,7 @@ export function offerUndo(conversationId: string, message: string, undo: () => v
   toast(message, {
     id: TOAST_ID,
     duration: UNDO_MS,
-    action: { label: 'Undo', onClick: offer.run },
+    action: { label, onClick: offer.run },
     onAutoClose: expire,
     onDismiss: expire,
   });

@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { useActivity } from '@/lib/hooks/use-activity';
 import { useIgnoreStrayDrops } from '@/lib/hooks/use-file-drop';
 import { useCounts } from '@/lib/hooks/use-inbox-data';
+import { useLiveAlerts } from '@/lib/hooks/use-live-alerts';
 import { useSendGuard } from '@/lib/hooks/use-send-guard';
 import { useSocket } from '@/lib/hooks/use-socket';
 import { refreshRole } from '@/lib/api/client';
@@ -17,6 +18,7 @@ export function SocketBridge(): null {
   useSendGuard();
   useIgnoreStrayDrops();
   useActivity();
+  useLiveAlerts();
   const pathname = usePathname();
   const waiting = useCounts()?.attention ?? 0;
 

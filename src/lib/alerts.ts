@@ -1,5 +1,9 @@
-import { plural } from '@/lib/format';
-import type { NumberAlert, QuietDay } from '@/types/api';
+import { contactName, listOf, plural } from '@/lib/format';
+import { plainWords } from '@/lib/formatting';
+import type { PopupWords } from '@/lib/live-alerts';
+import { numberName } from '@/lib/number-name';
+import type { LiveAlert, NumberAlert, QuietDay, WhatsAppNumber } from '@/types/api';
+import { APP_NAME } from './brand';
 
 /** As in Date, Sunday is 0. People see Monday first. */
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -8,7 +12,14 @@ export const dayAfter = (day: number): number => (day + 1) % 7;
 export const shortDay = (day: number): string => DAYS[day].slice(0, 3);
 
 /** For a number nobody chose anything for. The server means the same. */
-export const newAlert = (whatsappNumberId: string): NumberAlert => ({ whatsappNumberId, email: true, quiet: 'NEVER', quietDays: [] });
+export const newAlert = (whatsappNumberId: string): NumberAlert => ({
+  whatsappNumberId,
+  sound: true,
+  popup: true,
+  email: true,
+  quiet: 'NEVER',
+  quietDays: [],
+});
 
 /** In the order of the week. */
 export const inOrder = (days: QuietDay[]): QuietDay[] => [...days].sort((a, b) => WEEK.indexOf(a.day) - WEEK.indexOf(b.day));
@@ -33,7 +44,8 @@ function daysText(days: QuietDay[]): string {
 }
 
 /** Quiet nights must not read like quiet days. */
-function quietText({ quiet, quietDays }: NumberAlert): string | null {
+function quietText({ quiet, quietDays }: NumberAlert, hasHours: boolean): string | null {
+  if (quiet === 'CLOSED') return hasHours ? 'Quiet when closed' : null;
   const days = inOrder(quietDays);
   if (quiet !== 'DAYS' || days.length === 0) return null;
   const [first] = days;
@@ -51,10 +63,50 @@ function quietText({ quiet, quietDays }: NumberAlert): string | null {
   return `Quiet ${days.length === 1 ? DAYS[first.day] : daysText(days)}, ${timesOf(first)}`;
 }
 
-/** What somebody chose for one number, in a line. */
-export const alertText = (alert: NumberAlert, isTurnedOn: boolean): string => {
-  if (!isTurnedOn) return 'Turned off, no alerts';
-  return alert.email ? ['Email', quietText(alert)].filter(Boolean).join('. ') : 'Off';
-};
+/** What reaches somebody for one number, in a line. A pop-up or email that cannot come is left out. */
+export function alertText(alert: NumberAlert, { isActive, hours }: WhatsAppNumber, can: { popup: boolean; email: boolean }): string {
+  if (!isActive) return 'Turned off, no alerts';
+  const kinds = [alert.sound && 'sound', alert.popup && can.popup && 'pop-up', alert.email && can.email && 'email'].filter(Boolean);
+  if (kinds.length === 0) return 'Off';
+  const text = kinds.join(', ');
+  return [text[0].toUpperCase() + text.slice(1), quietText(alert, !!hours?.isOn)].filter(Boolean).join('. ');
+}
 
 export const waitText = (minutes: number): string => (minutes === 60 ? '1 hour' : plural(minutes, 'minute'));
+
+const NAMES_SHOWN = 3;
+
+/** One pop-up for these. A browser gives it a title and a text only, so the number stands in the title. */
+export function popupWords(alerts: LiveAlert[], numbers: WhatsAppNumber[]): PopupWords {
+  const ids = new Set(alerts.flatMap((a) => a.whatsappNumberIds));
+  const about = listOf(numbers.filter((n) => ids.has(n.id)).map((n) => numberName(n, numbers)), 'and');
+  const title = (what: string): string => (about ? `${what} · ${about}` : what);
+  if (alerts.length > 1) {
+    const names = alerts.flatMap((a) => (a.contact ? contactName(a.contact) : []));
+    const more = names.length - NAMES_SHOWN;
+    const shown = more > 0 ? [...names.slice(0, NAMES_SHOWN), `${more} more`] : names;
+    return {
+      title: title(`${alerts.length} new chats`),
+      text: names.length === alerts.length ? listOf(shown, 'and') : `Open ${APP_NAME} to read them.`,
+    };
+  }
+  const [{ kind, contact, byName, text, customers }] = alerts;
+  if (kind === 'QUIET_OVER') {
+    return { title: title('Quiet hours are over'), text: `${plural(customers ?? 0, 'customer')} wrote and ${customers === 1 ? 'waits' : 'wait'} for an answer.` };
+  }
+  if (kind === 'REMINDER') {
+    return contact
+      ? { title: title(`Reminder: ${contactName(contact)}`), text: 'You asked to come back to this chat.' }
+      : { title: title('Reminder'), text: `Open ${APP_NAME} to read it.` };
+  }
+  const from = kind === 'MENTION' ? byName && `${byName} mentioned you` : contact && contactName(contact);
+  return from
+    ? { title: title(from), text: plainWords(text ?? '') }
+    : { title: title(kind === 'MENTION' ? 'New note for you' : 'New message'), text: `Open ${APP_NAME} to read it.` };
+}
+
+/** What the example pop-up says. */
+export const examplePopup = (withText: boolean, name: string): PopupWords =>
+  withText
+    ? { title: `Amara Osei · ${name}`, text: 'Can we move the tasting to Friday?' }
+    : { title: `New message · ${name}`, text: `Open ${APP_NAME} to read it.` };

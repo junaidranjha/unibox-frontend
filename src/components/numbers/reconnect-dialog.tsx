@@ -25,5 +25,5 @@ export function ReconnectDialog({ number, onClose }: { number: WhatsAppNumber; o
   if (step === 'new') return <ConnectPhoneAppDialog onClose={onClose} />;
   if (number.phoneApp) return <ConnectPhoneAppDialog number={number} onClose={onClose} />;
   if (isTypedIn(number)) return <ConnectMetaDialog number={number} onClose={onClose} />;
-  return <ConnectUnofficialDialog open number={number} onOpenChange={(open) => !open && onClose()} />;
+  return <ConnectUnofficialDialog number={number} onClose={onClose} />;
 }
